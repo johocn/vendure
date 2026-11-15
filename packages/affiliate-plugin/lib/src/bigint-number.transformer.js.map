@@ -1,0 +1,1 @@
+{"version":3,"file":"bigint-number.transformer.js","sourceRoot":"","sources":["../../src/bigint-number.transformer.ts"],"names":[],"mappings":";;;AAEA;;;;GAIG;AACU,QAAA,cAAc,GAAqB;IAC5C,EAAE,EAAE,CAAC,KAAqB,EAAE,EAAE,CAAC,KAAK;IACpC,IAAI,EAAE,CAAC,KAA8B,EAAE,EAAE,CAAC,CAAC,KAAK,IAAI,IAAI,CAAC,CAAC,CAAC,KAAK,CAAC,CAAC,CAAC,MAAM,CAAC,KAAK,CAAC,CAAC;CACpF,CAAC"}

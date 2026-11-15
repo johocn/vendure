@@ -1,6 +1,8 @@
 import { Column, Entity, Index, JoinTable, ManyToMany } from 'typeorm';
 import { Channel, ChannelAware, DeepPartial, VendureEntity } from '@vendure/core';
 
+import { TIMESTAMP_COLUMN, TIMESTAMP_PRECISION } from './timestamp-column';
+
 /** 期次：第 1..N 期。状态机 pending → orderCreated | skipped | cancelled。幂等：subscriptionId×periodNo 唯一。 */
 @Entity()
 @Index(['subscriptionId', 'periodNo'], { unique: true })
@@ -18,7 +20,7 @@ export class SubscriptionOccurrence extends VendureEntity implements ChannelAwar
     @Column({ type: 'int' })
     periodNo: number;
 
-    @Column({ type: 'timestamptz' })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION })
     scheduledDate: Date;
 
     /** 卖家逐期指定内容 [{variantId,quantity}]（可从模板改）。simple-json。 */

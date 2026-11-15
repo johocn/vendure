@@ -1,6 +1,8 @@
 import { Column, Entity, Index, JoinTable, ManyToMany } from 'typeorm';
 import { Channel, ChannelAware, DeepPartial, VendureEntity } from '@vendure/core';
 
+import { TIMESTAMP_COLUMN, TIMESTAMP_PRECISION } from './timestamp-column';
+
 /** 周期购实例（买家）：状态机 draft → active → renewalPending → expired | active → cancelled。金额一律「分」。 */
 @Entity()
 @Index(['channelId', 'customerId'], { unique: false })
@@ -28,10 +30,10 @@ export class Subscription extends VendureEntity implements ChannelAware {
     @Column({ type: 'simple-json' })
     scheduleJson: string[];
 
-    @Column({ type: 'timestamptz', nullable: true })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION, nullable: true })
     startDate?: Date;
 
-    @Column({ type: 'timestamptz', nullable: true })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION, nullable: true })
     endDate?: Date;
 
     /** 预存款余额（分）。 */

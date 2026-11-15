@@ -1,6 +1,8 @@
 import { Channel, ChannelAware, DeepPartial, VendureEntity } from '@vendure/core';
 import { Column, Entity, Index, JoinTable, ManyToMany } from 'typeorm';
 
+import { TIMESTAMP_COLUMN, TIMESTAMP_PRECISION } from './timestamp-column';
+
 export type VoucherStatus = 'usable' | 'used' | 'expired' | 'refunded' | 'voided';
 
 @Entity()
@@ -45,12 +47,12 @@ export class ServiceVoucher extends VendureEntity implements ChannelAware {
     @Column({ type: 'int' })
     effectiveDays: number;
 
-    @Column({ type: 'timestamptz', nullable: true })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION, nullable: true })
     expiresAt?: Date;
 
-    @Column({ type: 'timestamptz', nullable: true })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION, nullable: true })
     usedAt?: Date;
 
-    @Column({ type: 'timestamptz', nullable: true })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION, nullable: true })
     refundedAt?: Date;
 }

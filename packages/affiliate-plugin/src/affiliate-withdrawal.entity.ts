@@ -2,6 +2,7 @@ import { Channel, ChannelAware, DeepPartial, VendureEntity } from '@vendure/core
 import { Column, Entity, Index, JoinTable, ManyToMany } from 'typeorm';
 
 import { bigintToNumber } from './bigint-number.transformer';
+import { TIMESTAMP_COLUMN, TIMESTAMP_PRECISION } from './timestamp-column';
 
 export type WithdrawalStatus = 'pending' | 'paid' | 'rejected';
 
@@ -29,7 +30,7 @@ export class AffiliateWithdrawal extends VendureEntity implements ChannelAware {
     @Column({ type: 'varchar', default: 'pending' })
     status: WithdrawalStatus;
 
-    @Column({ type: 'timestamptz', nullable: true })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION, nullable: true })
     paidAt?: Date | null;
 
     @Column({ type: 'varchar', nullable: true })

@@ -1,6 +1,8 @@
 import { Channel, ChannelAware, DeepPartial, VendureEntity } from '@vendure/core';
 import { Column, Entity, Index, JoinTable, ManyToMany } from 'typeorm';
 
+import { TIMESTAMP_COLUMN, TIMESTAMP_PRECISION } from './timestamp-column';
+
 export type BookingStatus = 'booked' | 'visited' | 'noShow' | 'cancelled';
 
 @Entity()
@@ -28,7 +30,7 @@ export class VoucherBooking extends VendureEntity implements ChannelAware {
     @Column({ type: 'int' })
     shopId: number;
 
-    @Column({ type: 'timestamptz' })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION })
     slotAt: Date;
 
     @Column({ type: 'int' })

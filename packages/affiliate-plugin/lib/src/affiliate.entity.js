@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.Affiliate = void 0;
 const core_1 = require("@vendure/core");
 const typeorm_1 = require("typeorm");
+const bigint_number_transformer_1 = require("./bigint-number.transformer");
 let Affiliate = class Affiliate extends core_1.VendureEntity {
     constructor(input) {
         super(input);
@@ -47,11 +48,11 @@ __decorate([
     __metadata("design:type", String)
 ], Affiliate.prototype, "status", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: 'bigint', default: 0 }),
+    (0, typeorm_1.Column)({ type: 'bigint', default: 0, transformer: bigint_number_transformer_1.bigintToNumber }),
     __metadata("design:type", Number)
 ], Affiliate.prototype, "totalCommission", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: 'bigint', default: 0 }),
+    (0, typeorm_1.Column)({ type: 'bigint', default: 0, transformer: bigint_number_transformer_1.bigintToNumber }),
     __metadata("design:type", Number)
 ], Affiliate.prototype, "withdrawableCommission", void 0);
 exports.Affiliate = Affiliate = __decorate([

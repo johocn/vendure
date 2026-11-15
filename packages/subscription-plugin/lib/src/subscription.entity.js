@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.Subscription = void 0;
 const typeorm_1 = require("typeorm");
 const core_1 = require("@vendure/core");
+const timestamp_column_1 = require("./timestamp-column");
 /** 周期购实例（买家）：状态机 draft → active → renewalPending → expired | active → cancelled。金额一律「分」。 */
 let Subscription = class Subscription extends core_1.VendureEntity {
     constructor(input) {
@@ -44,11 +45,11 @@ __decorate([
     __metadata("design:type", Array)
 ], Subscription.prototype, "scheduleJson", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: 'timestamptz', nullable: true }),
+    (0, typeorm_1.Column)({ type: timestamp_column_1.TIMESTAMP_COLUMN, precision: timestamp_column_1.TIMESTAMP_PRECISION, nullable: true }),
     __metadata("design:type", Date)
 ], Subscription.prototype, "startDate", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: 'timestamptz', nullable: true }),
+    (0, typeorm_1.Column)({ type: timestamp_column_1.TIMESTAMP_COLUMN, precision: timestamp_column_1.TIMESTAMP_PRECISION, nullable: true }),
     __metadata("design:type", Date)
 ], Subscription.prototype, "endDate", void 0);
 __decorate([

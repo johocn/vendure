@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.AffiliateRelation = void 0;
 const core_1 = require("@vendure/core");
 const typeorm_1 = require("typeorm");
+const timestamp_column_1 = require("./timestamp-column");
 let AffiliateRelation = class AffiliateRelation extends core_1.VendureEntity {
     constructor(input) {
         super(input);
@@ -42,7 +43,7 @@ __decorate([
     __metadata("design:type", String)
 ], AffiliateRelation.prototype, "bindSource", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: 'timestamptz' }),
+    (0, typeorm_1.Column)({ type: timestamp_column_1.TIMESTAMP_COLUMN, precision: timestamp_column_1.TIMESTAMP_PRECISION }),
     __metadata("design:type", Date)
 ], AffiliateRelation.prototype, "boundAt", void 0);
 exports.AffiliateRelation = AffiliateRelation = __decorate([
