@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.CommunityActivity = void 0;
 const core_1 = require("@vendure/core");
 const typeorm_1 = require("typeorm");
+const timestamp_column_1 = require("./timestamp-column");
 let CommunityActivity = class CommunityActivity extends core_1.VendureEntity {
     constructor(input) {
         super(input);
@@ -38,17 +39,17 @@ __decorate([
 ], CommunityActivity.prototype, "pickupLocationId", void 0);
 __decorate([
     (0, typeorm_1.Index)(),
-    (0, typeorm_1.Column)({ type: 'timestamptz' }),
+    (0, typeorm_1.Column)({ type: timestamp_column_1.TIMESTAMP_COLUMN, precision: timestamp_column_1.TIMESTAMP_PRECISION }),
     __metadata("design:type", Date)
 ], CommunityActivity.prototype, "windowStart", void 0);
 __decorate([
     (0, typeorm_1.Index)(),
-    (0, typeorm_1.Column)({ type: 'timestamptz' }),
+    (0, typeorm_1.Column)({ type: timestamp_column_1.TIMESTAMP_COLUMN, precision: timestamp_column_1.TIMESTAMP_PRECISION }),
     __metadata("design:type", Date)
 ], CommunityActivity.prototype, "windowEnd", void 0);
 __decorate([
     (0, typeorm_1.Index)(),
-    (0, typeorm_1.Column)({ type: 'timestamptz' }),
+    (0, typeorm_1.Column)({ type: timestamp_column_1.TIMESTAMP_COLUMN, precision: timestamp_column_1.TIMESTAMP_PRECISION }),
     __metadata("design:type", Date)
 ], CommunityActivity.prototype, "cutoffTime", void 0);
 __decorate([

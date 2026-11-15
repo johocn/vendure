@@ -1,6 +1,8 @@
 import { Channel, ChannelAware, DeepPartial, VendureEntity } from '@vendure/core';
 import { Column, Entity, Index, JoinTable, ManyToMany } from 'typeorm';
 
+import { TIMESTAMP_COLUMN, TIMESTAMP_PRECISION } from './timestamp-column';
+
 export type BindSource = 'click' | 'code';
 
 @Entity()
@@ -28,6 +30,6 @@ export class AffiliateRelation extends VendureEntity implements ChannelAware {
     @Column({ type: 'varchar', default: 'click' })
     bindSource: BindSource;
 
-    @Column({ type: 'timestamptz' })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION })
     boundAt: Date;
 }

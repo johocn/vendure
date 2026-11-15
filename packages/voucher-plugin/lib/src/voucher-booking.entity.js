@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.VoucherBooking = void 0;
 const core_1 = require("@vendure/core");
 const typeorm_1 = require("typeorm");
+const timestamp_column_1 = require("./timestamp-column");
 let VoucherBooking = class VoucherBooking extends core_1.VendureEntity {
     constructor(input) {
         super(input);
@@ -42,7 +43,7 @@ __decorate([
     __metadata("design:type", Number)
 ], VoucherBooking.prototype, "shopId", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: 'timestamptz' }),
+    (0, typeorm_1.Column)({ type: timestamp_column_1.TIMESTAMP_COLUMN, precision: timestamp_column_1.TIMESTAMP_PRECISION }),
     __metadata("design:type", Date)
 ], VoucherBooking.prototype, "slotAt", void 0);
 __decorate([

@@ -12,6 +12,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.AffiliateWithdrawal = void 0;
 const core_1 = require("@vendure/core");
 const typeorm_1 = require("typeorm");
+const bigint_number_transformer_1 = require("./bigint-number.transformer");
+const timestamp_column_1 = require("./timestamp-column");
 let AffiliateWithdrawal = class AffiliateWithdrawal extends core_1.VendureEntity {
     constructor(input) {
         super(input);
@@ -33,7 +35,7 @@ __decorate([
     __metadata("design:type", Number)
 ], AffiliateWithdrawal.prototype, "affiliateId", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: 'bigint' }),
+    (0, typeorm_1.Column)({ type: 'bigint', transformer: bigint_number_transformer_1.bigintToNumber }),
     __metadata("design:type", Number)
 ], AffiliateWithdrawal.prototype, "amount", void 0);
 __decorate([
@@ -41,7 +43,7 @@ __decorate([
     __metadata("design:type", String)
 ], AffiliateWithdrawal.prototype, "status", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: 'timestamptz', nullable: true }),
+    (0, typeorm_1.Column)({ type: timestamp_column_1.TIMESTAMP_COLUMN, precision: timestamp_column_1.TIMESTAMP_PRECISION, nullable: true }),
     __metadata("design:type", Object)
 ], AffiliateWithdrawal.prototype, "paidAt", void 0);
 __decorate([

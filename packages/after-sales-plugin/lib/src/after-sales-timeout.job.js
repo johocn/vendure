@@ -113,6 +113,12 @@ let AfterSalesTimeoutJob = class AfterSalesTimeoutJob {
      */
     async processWithLock(data) {
         var _a;
+        // pg_try_advisory_lock 是 PostgreSQL 专有函数，MySQL / MariaDB / SQLite 没有对应实现。
+        // 非 PG 方言直接执行，幂等性由 process() 内的 status 复查保证。
+        if (this.connection.rawConnection.options.type !== 'postgres') {
+            await this.process(data);
+            return;
+        }
         const runner = this.connection.rawConnection.createQueryRunner();
         await runner.connect();
         const lockKey = `after-sales:timeout:${data.taskId}`;

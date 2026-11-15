@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.SubscriptionOccurrence = void 0;
 const typeorm_1 = require("typeorm");
 const core_1 = require("@vendure/core");
+const timestamp_column_1 = require("./timestamp-column");
 /** 期次：第 1..N 期。状态机 pending → orderCreated | skipped | cancelled。幂等：subscriptionId×periodNo 唯一。 */
 let SubscriptionOccurrence = class SubscriptionOccurrence extends core_1.VendureEntity {
     constructor(input) {
@@ -32,7 +33,7 @@ __decorate([
     __metadata("design:type", Number)
 ], SubscriptionOccurrence.prototype, "periodNo", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: 'timestamptz' }),
+    (0, typeorm_1.Column)({ type: timestamp_column_1.TIMESTAMP_COLUMN, precision: timestamp_column_1.TIMESTAMP_PRECISION }),
     __metadata("design:type", Date)
 ], SubscriptionOccurrence.prototype, "scheduledDate", void 0);
 __decorate([

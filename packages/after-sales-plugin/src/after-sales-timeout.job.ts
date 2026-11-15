@@ -132,6 +132,12 @@ export class AfterSalesTimeoutJob implements OnApplicationShutdown {
      * 锁内二次读取 status 保证只执行一次（已执行的会因 status != PENDING 直接跳过）。
      */
     private async processWithLock(data: AfterSalesTimeoutJobData): Promise<void> {
+        // pg_try_advisory_lock 是 PostgreSQL 专有函数，MySQL / MariaDB / SQLite 没有对应实现。
+        // 非 PG 方言直接执行，幂等性由 process() 内的 status 复查保证。
+        if (this.connection.rawConnection.options.type !== 'postgres') {
+            await this.process(data);
+            return;
+        }
         const runner = this.connection.rawConnection.createQueryRunner();
         await runner.connect();
         const lockKey = `after-sales:timeout:${data.taskId}`;

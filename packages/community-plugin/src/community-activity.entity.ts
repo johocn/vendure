@@ -1,6 +1,8 @@
 import { Channel, ChannelAware, DeepPartial, VendureEntity } from '@vendure/core';
 import { Column, Entity, Index, JoinTable, ManyToMany } from 'typeorm';
 
+import { TIMESTAMP_COLUMN, TIMESTAMP_PRECISION } from './timestamp-column';
+
 export type CommunityActivityStatus = 'draft' | 'open' | 'cutover' | 'closed';
 
 @Entity()
@@ -23,15 +25,15 @@ export class CommunityActivity extends VendureEntity implements ChannelAware {
     pickupLocationId: number;
 
     @Index()
-    @Column({ type: 'timestamptz' })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION })
     windowStart: Date;
 
     @Index()
-    @Column({ type: 'timestamptz' })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION })
     windowEnd: Date;
 
     @Index()
-    @Column({ type: 'timestamptz' })
+    @Column({ type: TIMESTAMP_COLUMN, precision: TIMESTAMP_PRECISION })
     cutoffTime: Date;
 
     @Column({ type: 'bigint' }) // 千分比，3% = 3000
