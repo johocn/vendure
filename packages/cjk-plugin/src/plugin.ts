@@ -2223,6 +2223,7 @@ function mergeCustomFields<T extends { name: string }>(
                     tenantNo: Int
                     isOfficial: Boolean!
                     isDefault: Boolean!
+                    industryType: String
                 }
                 extend type Query {
                     shopChannels: [ShopChannel!]!

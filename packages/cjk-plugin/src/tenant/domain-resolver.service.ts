@@ -31,6 +31,8 @@ export interface ShopChannelEntry {
     tenantNo: number | null;
     isOfficial: boolean;
     isDefault: boolean;
+    /** 行业类型（catering=外卖）：C 端按行业分流，外卖租户只在 /waimai/ 展示 */
+    industryType: string | null;
 }
 
 /** Vendure 默认渠道的 code —— 标记 isDefault，便于前端提供「返回平台店」入口 */
@@ -142,6 +144,7 @@ export function toShopChannelEntries(
                 tenantNo: cf.tenantNo ?? null,
                 isOfficial: isDefault || cf.isOfficial === true,
                 isDefault,
+                industryType: cf.industryType ?? null,
             };
         })
         .sort((a, b) => {

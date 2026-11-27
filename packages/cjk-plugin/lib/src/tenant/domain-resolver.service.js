@@ -104,7 +104,7 @@ function toShopChannelEntries(channels, currentChannelId) {
     return channels
         .filter(channel => { var _a; return ((_a = channel.customFields) === null || _a === void 0 ? void 0 : _a.enabled) !== false; })
         .map(channel => {
-        var _a, _b;
+        var _a, _b, _c;
         const cf = channel.customFields || {};
         const isDefault = channel.code === DEFAULT_CHANNEL_CODE;
         return {
@@ -114,6 +114,7 @@ function toShopChannelEntries(channels, currentChannelId) {
             tenantNo: (_b = cf.tenantNo) !== null && _b !== void 0 ? _b : null,
             isOfficial: isDefault || cf.isOfficial === true,
             isDefault,
+            industryType: (_c = cf.industryType) !== null && _c !== void 0 ? _c : null,
         };
     })
         .sort((a, b) => {

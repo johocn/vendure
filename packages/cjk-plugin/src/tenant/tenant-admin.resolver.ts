@@ -16,7 +16,7 @@ export class TenantAdminResolver {
         @Inject(ProductService) private productService: ProductService,
     ) {}
 
-    /** 租户位总览：capacity=20，slots 按 tenantNo 1-20 列出每格的占用情况 */
+    /** 租户位总览：容量动态扩展（至少 20 格，超出后按最大 tenantNo 补足），避免 t21/t22 等新建租户在格位视图消失 */
     @Query()
     @Allow(Permission.SuperAdmin)
     async tenantSlots(@Ctx() ctx: RequestContext): Promise<{ capacity: number; used: number; slots: any[] }> {
@@ -27,7 +27,8 @@ export class TenantAdminResolver {
             const no = Number(c.customFields?.tenantNo);
             if (Number.isFinite(no)) byNo.set(no, c);
         }
-        const capacity = TENANT_SLOT_CAPACITY;
+        const maxNo = byNo.size ? Math.max(...Array.from(byNo.keys())) : 0;
+        const capacity = Math.max(TENANT_SLOT_CAPACITY, maxNo);
         const slots = Array.from({ length: capacity }, (_, i) => {
             const no = i + 1;
             const c = byNo.get(no);

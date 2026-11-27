@@ -9,7 +9,7 @@ export declare class TenantAdminResolver {
     private tenantMemberService;
     private productService;
     constructor(channelService: ChannelService, connection: TransactionalConnection, tenantMemberService: TenantMemberService, productService: ProductService);
-    /** 租户位总览：capacity=20，slots 按 tenantNo 1-20 列出每格的占用情况 */
+    /** 租户位总览：容量动态扩展（至少 20 格，超出后按最大 tenantNo 补足），避免 t21/t22 等新建租户在格位视图消失 */
     tenantSlots(ctx: RequestContext): Promise<{
         capacity: number;
         used: number;

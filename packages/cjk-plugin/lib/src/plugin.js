@@ -2490,6 +2490,7 @@ exports.CjkPlugin = CjkPlugin = CjkPlugin_1 = __decorate([
                     tenantNo: Int
                     isOfficial: Boolean!
                     isDefault: Boolean!
+                    industryType: String
                 }
                 extend type Query {
                     shopChannels: [ShopChannel!]!

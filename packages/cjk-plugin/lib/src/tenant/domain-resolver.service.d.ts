@@ -27,6 +27,8 @@ export interface ShopChannelEntry {
     tenantNo: number | null;
     isOfficial: boolean;
     isDefault: boolean;
+    /** 行业类型（catering=外卖）：C 端按行业分流，外卖租户只在 /waimai/ 展示 */
+    industryType: string | null;
 }
 /**
  * 按请求 Host 解析渠道（多租户路由/回调共用）。
