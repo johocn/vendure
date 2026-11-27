@@ -41,7 +41,7 @@ let TenantAdminResolver = class TenantAdminResolver {
         const maxNo = byNo.size ? Math.max(...Array.from(byNo.keys())) : 0;
         const capacity = Math.max(exports.TENANT_SLOT_CAPACITY, maxNo);
         const slots = Array.from({ length: capacity }, (_, i) => {
-            var _a;
+            var _a, _b;
             const no = i + 1;
             const c = byNo.get(no);
             return {
@@ -49,9 +49,10 @@ let TenantAdminResolver = class TenantAdminResolver {
                 occupied: !!c,
                 tenantId: c ? String(c.id) : null,
                 name: c ? (((_a = c.customFields) === null || _a === void 0 ? void 0 : _a.shopName) || c.code || null) : null,
+                enabled: c ? ((_b = c.customFields) === null || _b === void 0 ? void 0 : _b.enabled) !== false : null,
             };
         });
-        return { capacity, used: slots.filter((s) => s.occupied).length, slots };
+        return { capacity, used: slots.filter((s) => s.occupied && s.enabled !== false).length, slots };
     }
     /** 清空指定租户名下全部商品（从零开始）：对该租户 channel 关联的每个商品做软删（softDelete）。不触碰配送/支付/账户等。 */
     async clearTenantProducts(ctx, channelId) {

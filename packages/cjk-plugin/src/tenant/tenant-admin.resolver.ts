@@ -37,9 +37,10 @@ export class TenantAdminResolver {
                 occupied: !!c,
                 tenantId: c ? String(c.id) : null,
                 name: c ? (c.customFields?.shopName || c.code || null) : null,
+                enabled: c ? c.customFields?.enabled !== false : null,
             };
         });
-        return { capacity, used: slots.filter((s) => s.occupied).length, slots };
+        return { capacity, used: slots.filter((s) => s.occupied && s.enabled !== false).length, slots };
     }
 
     /** 清空指定租户名下全部商品（从零开始）：对该租户 channel 关联的每个商品做软删（softDelete）。不触碰配送/支付/账户等。 */
