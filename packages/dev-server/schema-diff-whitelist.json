@@ -1,6 +1,10 @@
 {
   "entries": [
     {
+      "key": "col:channel.customFieldsRating",
+      "reason": "店铺评分自定义字段；生产库已补列，启动后迁移为幂等兜底，登记避免结构漂移误报"
+    },
+    {
       "key": "index:IDX_campus_cod_receipt_payment_confirmed",
       "reason": "手工性能索引，﻿campus_cod_receipt(\"paymentId\")，元数据无对应；保留避免删除在用查询路径（部分索引）"
     },

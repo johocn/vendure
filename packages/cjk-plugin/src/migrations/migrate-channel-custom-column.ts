@@ -69,6 +69,18 @@ export class ChannelCustomColumnMigration implements OnApplicationBootstrap {
                         }),
                     );
                 }
+                // rating 店铺评分（0-5，平台首页/分类页展示，留空不展示）
+                const RATING_COL = 'customFieldsRating';
+                if (!(await queryRunner.hasColumn(tableName, RATING_COL))) {
+                    await queryRunner.addColumn(
+                        tableName,
+                        new TableColumn({
+                            name: RATING_COL,
+                            type: 'float',
+                            isNullable: true,
+                        }),
+                    );
+                }
             } finally {
                 await queryRunner.release();
             }

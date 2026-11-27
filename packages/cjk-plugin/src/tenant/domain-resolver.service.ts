@@ -250,7 +250,13 @@ export function toShopChannelEntries(
                 rating: typeof cf.rating === 'number' ? cf.rating : null,
                 geo,
                 businessStatus: cf.enabled === false ? 'closed' : 'open',
-                minPrice: typeof cf.minPrice === 'number' ? cf.minPrice : null,
+                // minOrderAmount 以「分」存储；对外统一转为「元」展示，0/未配置视为不限
+                minPrice:
+                    typeof cf.minOrderAmount === 'number' && cf.minOrderAmount > 0
+                        ? cf.minOrderAmount / 100
+                        : typeof cf.minPrice === 'number'
+                          ? cf.minPrice
+                          : null,
             };
         })
         .sort((a, b) => {

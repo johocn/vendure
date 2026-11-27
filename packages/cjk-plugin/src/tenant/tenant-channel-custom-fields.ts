@@ -192,6 +192,19 @@ export const tenantChannelCustomFields: CustomFields = {
             ],
         },
         {
+            name: 'rating',
+            type: 'float',
+            nullable: true,
+            label: [
+                { languageCode: LanguageCode.zh_Hans, value: '店铺评分' },
+                { languageCode: LanguageCode.en, value: 'Shop Rating' },
+            ],
+            description: [
+                { languageCode: LanguageCode.zh_Hans, value: '0-5 分，留空则平台不展示评分' },
+                { languageCode: LanguageCode.en, value: '0-5 score; hidden when empty' },
+            ],
+        },
+        {
             name: 'merchantStatus',
             type: 'string',
             nullable: true,
