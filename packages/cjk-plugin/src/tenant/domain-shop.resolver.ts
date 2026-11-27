@@ -1,6 +1,6 @@
 import { Allow, Ctx, Permission, RequestContext } from '@vendure/core';
 import { Query, Resolver, Args } from '@nestjs/graphql';
-import { DomainResolverService, DomainResolveResult, ChannelResolveResult, ShopChannelEntry } from './domain-resolver.service';
+import { DomainResolverService, DomainResolveResult, ChannelResolveResult, ShopChannelEntry, ShopDiscoveryResult } from './domain-resolver.service';
 
 @Resolver()
 export class DomainShopResolver {
@@ -30,5 +30,22 @@ export class DomainShopResolver {
     @Allow(Permission.Public)
     async shopChannels(@Ctx() ctx: RequestContext): Promise<ShopChannelEntry[]> {
         return this.domainResolverService.listShopChannels(ctx);
+    }
+
+    /** 平台聚合首页的店铺发现：大类/细类/关键词筛选 + 分页。公开查询，口径同 shopChannels。 */
+    @Query()
+    @Allow(Permission.Public)
+    async shopDiscovery(
+        @Ctx() ctx: RequestContext,
+        @Args('group') group?: string,
+        @Args('industry') industry?: string,
+        @Args('keyword') keyword?: string,
+        @Args('sort') sort?: string,
+        @Args('page') page?: number,
+        @Args('pageSize') pageSize?: number,
+    ): Promise<ShopDiscoveryResult> {
+        return this.domainResolverService.discoverShopChannels(ctx, {
+            group, industry, keyword, sort, page, pageSize,
+        });
     }
 }

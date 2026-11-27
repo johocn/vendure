@@ -2224,9 +2224,26 @@ function mergeCustomFields<T extends { name: string }>(
                     isOfficial: Boolean!
                     isDefault: Boolean!
                     industryType: String
+                    industryGroup: String!
+                    logo: String
+                    rating: Float
+                    geo: ShopGeo
+                    businessStatus: String
+                    minPrice: Float
+                }
+                type ShopGeo {
+                    lat: Float!
+                    lng: Float!
+                }
+                type ShopDiscoveryResult {
+                    items: [ShopChannel!]!
+                    totalItems: Int!
+                    page: Int!
+                    pageSize: Int!
                 }
                 extend type Query {
                     shopChannels: [ShopChannel!]!
+                    shopDiscovery(group: String, industry: String, keyword: String, sort: String, page: Int, pageSize: Int): ShopDiscoveryResult!
                 }
 
                 type DistrictNode {

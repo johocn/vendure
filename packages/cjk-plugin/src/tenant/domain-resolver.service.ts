@@ -21,6 +21,28 @@ export interface ChannelResolveResult {
     };
 }
 
+/** 平台首页行业大类：food=餐饮外卖；leisure=休闲娱乐；life=生活服务；other=商超零售等 */
+export type IndustryGroup = 'food' | 'leisure' | 'life' | 'other';
+
+/** 行业细类 → 平台首页大类。未设置行业时与外卖准入口径一致，按 catering 处理（归 food）。 */
+const INDUSTRY_GROUP_MAP: Record<string, IndustryGroup> = {
+    catering: 'food',
+    entertainment: 'leisure',
+    beauty: 'leisure',
+    hotel: 'leisure',
+    service: 'life',
+    education: 'life',
+    retail: 'other',
+    fresh: 'other',
+    other: 'other',
+};
+
+/** 行业细类归一到大类（纯函数，缺失/未知 → food 与 null 的餐饮默认口径一致） */
+export function industryGroupOf(industryType: string | null | undefined): IndustryGroup {
+    if (!industryType) return 'food';
+    return INDUSTRY_GROUP_MAP[industryType] ?? 'other';
+}
+
 /** 公开的「可用店铺」条目：供 C 端列出全部渠道（nshop / vshop 共用），
  *  是多租户路由运行时判定与店铺切换器的唯一数据源。
  *  token 仅对「当前已解析渠道」返回（其余为 null），避免一次公开请求批量泄露全部渠道 token。 */
@@ -33,6 +55,26 @@ export interface ShopChannelEntry {
     isDefault: boolean;
     /** 行业类型（catering=外卖）：C 端按行业分流，外卖租户只在 /waimai/ 展示 */
     industryType: string | null;
+    /** 平台首页大类（派生自 industryType，前端无需重复映射） */
+    industryGroup: IndustryGroup;
+    /** 店铺 Logo（缺省 null，前端回退首字占位） */
+    logo: string | null;
+    /** 评分（暂无数据源 → null） */
+    rating: number | null;
+    /** 定位（复用渠道 defaultLocation；未配置 → null） */
+    geo: { lat: number; lng: number } | null;
+    /** 营业状态（当前可用渠道恒为 open；预留字段） */
+    businessStatus: string | null;
+    /** 起送/起售金额（暂无数据源 → null） */
+    minPrice: number | null;
+}
+
+/** 平台首页店铺发现结果（服务端分页，保证大数据量与多端一致） */
+export interface ShopDiscoveryResult {
+    items: ShopChannelEntry[];
+    totalItems: number;
+    page: number;
+    pageSize: number;
 }
 
 /** Vendure 默认渠道的 code —— 标记 isDefault，便于前端提供「返回平台店」入口 */
@@ -120,6 +162,58 @@ export class DomainResolverService {
         const channels = await this.channelService.findAll(emptyCtx);
         return toShopChannelEntries(channels.items as any[], ctx.channelId);
     }
+
+    /** 平台首页「店铺发现」：按大类/细类/关键词筛选 + 服务端分页。
+     *  复用 listShopChannels 的可见性口径（停用渠道不返回、token 仅当前渠道）。
+     *  排序目前只有 recommend / official / name 三档真实可用；
+     *  rating / distance 因数据缺失会回退到 recommend，保证接口形状稳定。 */
+    async discoverShopChannels(
+        ctx: RequestContext,
+        filter: {
+            group?: string | null;
+            industry?: string | null;
+            keyword?: string | null;
+            sort?: string | null;
+            page?: number | null;
+            pageSize?: number | null;
+        } = {},
+    ): Promise<ShopDiscoveryResult> {
+        const all = await this.listShopChannels(ctx);
+        const group = (filter.group || 'all').toLowerCase();
+        const industry = (filter.industry || '').toLowerCase();
+        const keyword = (filter.keyword || '').trim().toLowerCase();
+
+        let items = all.filter(entry => {
+            if (group !== 'all' && entry.industryGroup !== group) return false;
+            if (industry && (entry.industryType || '').toLowerCase() !== industry) return false;
+            if (keyword) {
+                const hay = `${entry.name ?? ''} ${entry.code}`.toLowerCase();
+                if (!hay.includes(keyword)) return false;
+            }
+            return true;
+        });
+
+        const sort = (filter.sort || 'recommend').toLowerCase();
+        if (sort === 'name') {
+            items = [...items].sort((a, b) => (a.name || a.code).localeCompare(b.name || b.code));
+        } else {
+            // recommend / official / rating / distance：官方优先，其余保持 code 升序（listShopChannels 已排序）
+            items = [...items].sort((a, b) => {
+                if (a.isOfficial !== b.isOfficial) return a.isOfficial ? -1 : 1;
+                return a.code.localeCompare(b.code);
+            });
+        }
+
+        const page = Math.max(1, Math.floor(filter.page || 1));
+        const pageSize = Math.min(50, Math.max(1, Math.floor(filter.pageSize || 20)));
+        const totalItems = items.length;
+        return {
+            items: items.slice((page - 1) * pageSize, page * pageSize),
+            totalItems,
+            page,
+            pageSize,
+        };
+    }
 }
 
 /**
@@ -137,6 +231,12 @@ export function toShopChannelEntries(
         .map(channel => {
             const cf = (channel.customFields as any) || {};
             const isDefault = channel.code === DEFAULT_CHANNEL_CODE;
+            const industryType = cf.industryType ?? null;
+            const loc = cf.defaultLocation;
+            const geo =
+                loc && typeof loc.lat === 'number' && typeof loc.lng === 'number'
+                    ? { lat: loc.lat, lng: loc.lng }
+                    : null;
             return {
                 code: channel.code,
                 token: String(channel.id) === String(currentChannelId) ? channel.token : null,
@@ -144,7 +244,13 @@ export function toShopChannelEntries(
                 tenantNo: cf.tenantNo ?? null,
                 isOfficial: isDefault || cf.isOfficial === true,
                 isDefault,
-                industryType: cf.industryType ?? null,
+                industryType,
+                industryGroup: industryGroupOf(industryType),
+                logo: cf.shopLogo ?? null,
+                rating: typeof cf.rating === 'number' ? cf.rating : null,
+                geo,
+                businessStatus: cf.enabled === false ? 'closed' : 'open',
+                minPrice: typeof cf.minPrice === 'number' ? cf.minPrice : null,
             };
         })
         .sort((a, b) => {

@@ -396,6 +396,7 @@ export const tenantChannelCustomFields: CustomFields = {
                 { value: 'fresh', label: [{ languageCode: LanguageCode.zh_Hans, value: '生鲜果蔬' }, { languageCode: LanguageCode.en, value: 'Fresh' }] },
                 { value: 'service', label: [{ languageCode: LanguageCode.zh_Hans, value: '生活服务' }, { languageCode: LanguageCode.en, value: 'Services' }] },
                 { value: 'hotel', label: [{ languageCode: LanguageCode.zh_Hans, value: '酒店民宿' }, { languageCode: LanguageCode.en, value: 'Hotel' }] },
+                { value: 'entertainment', label: [{ languageCode: LanguageCode.zh_Hans, value: '休闲娱乐' }, { languageCode: LanguageCode.en, value: 'Entertainment' }] },
                 { value: 'beauty', label: [{ languageCode: LanguageCode.zh_Hans, value: '美容美发' }, { languageCode: LanguageCode.en, value: 'Beauty' }] },
                 { value: 'education', label: [{ languageCode: LanguageCode.zh_Hans, value: '教培' }, { languageCode: LanguageCode.en, value: 'Education' }] },
                 { value: 'other', label: [{ languageCode: LanguageCode.zh_Hans, value: '其他' }, { languageCode: LanguageCode.en, value: 'Other' }] },
