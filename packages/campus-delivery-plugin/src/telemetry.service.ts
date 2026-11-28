@@ -36,12 +36,17 @@ export interface PlatformAdStats {
     totalClicks: number;
     groups: Array<{ group: string; impressions: number; clicks: number }>;
     banners: Array<{ title: string; clicks: number }>;
+    /** 推荐商品曝光/点击：module = nearby / likes / hot，impressions 为商品曝光数 */
+    recommends: Array<{ module: string; impressions: number; clicks: number }>;
 }
 
 const PLATFORM_AD_EVENTS = [
     'platform_channel_impression',
     'platform_channel_click',
     'platform_banner_click',
+    'platform_recommend_impression',
+    'platform_shop_product_click',
+    'platform_hot_product_click',
 ];
 
 const TREND_DAYS = 7;
@@ -263,6 +268,8 @@ export class TelemetryService {
         const impressions = new Map<string, number>();
         const clicks = new Map<string, number>();
         const banners = new Map<string, number>();
+        const recommendImpressions = new Map<string, number>();
+        const recommendClicks = new Map<string, number>();
         for (const row of rows) {
             const props: any = row.props || {};
             if (row.eventName === 'platform_channel_impression') {
@@ -275,10 +282,21 @@ export class TelemetryService {
             } else if (row.eventName === 'platform_banner_click') {
                 const t = String(props.title || '');
                 if (t) banners.set(t, (banners.get(t) || 0) + 1);
+            } else if (row.eventName === 'platform_recommend_impression') {
+                // 每次上报带该模块本次曝光的商品数，累加得到「商品曝光数」
+                const m = String(props.module || '');
+                const n = Math.max(0, Math.floor(Number(props.items) || 0));
+                if (m && n > 0) recommendImpressions.set(m, (recommendImpressions.get(m) || 0) + n);
+            } else if (row.eventName === 'platform_shop_product_click') {
+                const m = String(props.module || 'nearby');
+                recommendClicks.set(m, (recommendClicks.get(m) || 0) + 1);
+            } else if (row.eventName === 'platform_hot_product_click') {
+                recommendClicks.set('hot', (recommendClicks.get('hot') || 0) + 1);
             }
         }
 
         const keys = new Set([...impressions.keys(), ...clicks.keys()]);
+        const recommendModules = new Set([...recommendImpressions.keys(), ...recommendClicks.keys()]);
         return {
             totalImpressions: [...impressions.values()].reduce((a, b) => a + b, 0),
             totalClicks: [...clicks.values()].reduce((a, b) => a + b, 0),
@@ -290,6 +308,11 @@ export class TelemetryService {
             banners: [...banners.entries()]
                 .map(([title, count]) => ({ title, clicks: count }))
                 .sort((a, b) => b.clicks - a.clicks),
+            recommends: [...recommendModules].map(module => ({
+                module,
+                impressions: recommendImpressions.get(module) || 0,
+                clicks: recommendClicks.get(module) || 0,
+            })),
         };
     }
 

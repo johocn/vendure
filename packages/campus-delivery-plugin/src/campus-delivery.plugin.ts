@@ -3068,12 +3068,20 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     clicks: Int!
                 }
 
+                """平台首页推荐商品曝光/点击统计（module = nearby / likes / hot）"""
+                type CampusAdRecommendStat {
+                    module: String!
+                    impressions: Int!
+                    clicks: Int!
+                }
+
                 """平台首页 Banner / 频道卡投放统计（跨渠道聚合）"""
                 type CampusPlatformAdStats {
                     totalImpressions: Int!
                     totalClicks: Int!
                     groups: [CampusAdGroupStat!]!
                     banners: [CampusAdBannerStat!]!
+                    recommends: [CampusAdRecommendStat!]!
                 }
 
                 type CampusTrackEvent implements Node {
