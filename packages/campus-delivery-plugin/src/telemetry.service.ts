@@ -36,8 +36,10 @@ export interface PlatformAdStats {
     totalClicks: number;
     groups: Array<{ group: string; impressions: number; clicks: number }>;
     banners: Array<{ title: string; clicks: number }>;
-    /** 推荐商品曝光/点击/下单：module = nearby / likes / hot，impressions 为商品曝光数，revenue 单位分 */
+    /** 推荐商品曝光/点击/下单：module = nearby / likes / hot / shop_hot / similar，impressions 为商品曝光数，revenue 单位分 */
     recommends: Array<{ module: string; impressions: number; clicks: number; orders: number; revenue: number }>;
+    /** 首页广告位投放：id 为投放维度，impressions 为曝光数（每次曝光上报一条） */
+    ads: Array<{ id: string; title: string; impressions: number; clicks: number }>;
 }
 
 const PLATFORM_AD_EVENTS = [
@@ -48,6 +50,8 @@ const PLATFORM_AD_EVENTS = [
     'platform_shop_product_click',
     'platform_hot_product_click',
     'platform_recommend_order',
+    'platform_ad_impression',
+    'platform_ad_click',
 ];
 
 const TREND_DAYS = 7;
@@ -273,6 +277,9 @@ export class TelemetryService {
         const recommendClicks = new Map<string, number>();
         const recommendOrders = new Map<string, number>();
         const recommendRevenue = new Map<string, number>();
+        const adImpressions = new Map<string, number>();
+        const adClicks = new Map<string, number>();
+        const adTitles = new Map<string, string>();
         for (const row of rows) {
             const props: any = row.props || {};
             if (row.eventName === 'platform_channel_impression') {
@@ -302,6 +309,21 @@ export class TelemetryService {
                     recommendOrders.set(m, (recommendOrders.get(m) || 0) + 1);
                     recommendRevenue.set(m, (recommendRevenue.get(m) || 0) + Math.max(0, Math.round(Number(props.amount) || 0)));
                 }
+            } else if (row.eventName === 'platform_ad_impression') {
+                // 广告位曝光：每条事件对应一个投放，累加得到该投放的曝光数
+                const id = String(props.id || '');
+                if (id) {
+                    adImpressions.set(id, (adImpressions.get(id) || 0) + 1);
+                    const title = String(props.title || '');
+                    if (title) adTitles.set(id, title);
+                }
+            } else if (row.eventName === 'platform_ad_click') {
+                const id = String(props.id || '');
+                if (id) {
+                    adClicks.set(id, (adClicks.get(id) || 0) + 1);
+                    const title = String(props.title || '');
+                    if (title) adTitles.set(id, title);
+                }
             }
         }
 
@@ -311,6 +333,7 @@ export class TelemetryService {
             ...recommendClicks.keys(),
             ...recommendOrders.keys(),
         ]);
+        const adIds = new Set([...adImpressions.keys(), ...adClicks.keys()]);
         return {
             totalImpressions: [...impressions.values()].reduce((a, b) => a + b, 0),
             totalClicks: [...clicks.values()].reduce((a, b) => a + b, 0),
@@ -329,6 +352,14 @@ export class TelemetryService {
                 orders: recommendOrders.get(module) || 0,
                 revenue: recommendRevenue.get(module) || 0,
             })),
+            ads: [...adIds]
+                .map(id => ({
+                    id,
+                    title: adTitles.get(id) || id,
+                    impressions: adImpressions.get(id) || 0,
+                    clicks: adClicks.get(id) || 0,
+                }))
+                .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions),
         };
     }
 

@@ -3077,13 +3077,22 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     revenue: Int!
                 }
 
-                """平台首页 Banner / 频道卡投放统计（跨渠道聚合）"""
+                """平台首页广告位投放统计（id 为投放维度）"""
+                type CampusAdItemStat {
+                    id: String!
+                    title: String!
+                    impressions: Int!
+                    clicks: Int!
+                }
+
+                """平台首页 Banner / 频道卡 / 广告位投放统计（跨渠道聚合）"""
                 type CampusPlatformAdStats {
                     totalImpressions: Int!
                     totalClicks: Int!
                     groups: [CampusAdGroupStat!]!
                     banners: [CampusAdBannerStat!]!
                     recommends: [CampusAdRecommendStat!]!
+                    ads: [CampusAdItemStat!]!
                 }
 
                 type CampusTrackEvent implements Node {
