@@ -61,6 +61,8 @@ export interface ShopChannelEntry {
     logo: string | null;
     /** 评分（暂无数据源 → null） */
     rating: number | null;
+    /** 营业时间（如 09:00-21:00；未配置 → null） */
+    businessHours: string | null;
     /** 定位（复用渠道 defaultLocation；未配置 → null） */
     geo: { lat: number; lng: number } | null;
     /** 营业状态（当前可用渠道恒为 open；预留字段） */
@@ -298,6 +300,7 @@ export function toShopChannelEntries(
                 industryGroup: industryGroupOf(industryType),
                 logo: cf.shopLogo ?? null,
                 rating: typeof cf.rating === 'number' ? cf.rating : null,
+                businessHours: typeof cf.businessHours === 'string' && cf.businessHours ? cf.businessHours : null,
                 geo,
                 businessStatus: cf.enabled === false ? 'closed' : 'open',
                 // minOrderAmount 以「分」存储；对外统一转为「元」展示，0/未配置视为不限

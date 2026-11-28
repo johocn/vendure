@@ -563,7 +563,7 @@ export class TenantMemberService {
     async updateChannel(
         ctx: RequestContext,
         channelId: ID,
-        input: { name?: string; tenantNo?: number; isOfficial?: boolean; domain?: string; industryType?: string; storefrontMode?: string; storefrontHomeLayout?: string; couponFloorGroups?: string; firstBuyDiscount?: number; couponCampaign?: string; billpayMaxSalePrice?: number; billpayMaxFaceValue?: number; billpayMaxBundleTotal?: number; billpayMinValidDays?: number; billpayExpireRefundPolicy?: string },
+        input: { name?: string; tenantNo?: number; isOfficial?: boolean; domain?: string; industryType?: string; storefrontMode?: string; storefrontHomeLayout?: string; couponFloorGroups?: string; rating?: number | null; businessHours?: string | null; minOrderAmount?: number | null; firstBuyDiscount?: number; couponCampaign?: string; billpayMaxSalePrice?: number; billpayMaxFaceValue?: number; billpayMaxBundleTotal?: number; billpayMinValidDays?: number; billpayExpireRefundPolicy?: string },
     ): Promise<void> {
         const repo = this.connection.getRepository(ctx, Channel);
         const existing = await repo.findOne({ where: { id: String(channelId) } } as any);
@@ -576,6 +576,10 @@ export class TenantMemberService {
         if (input.storefrontMode !== undefined && input.storefrontMode !== null) cf.set('storefrontMode', input.storefrontMode);
         if (input.storefrontHomeLayout !== undefined && input.storefrontHomeLayout !== null) cf.set('storefrontHomeLayout', input.storefrontHomeLayout);
         if (input.couponFloorGroups !== undefined) cf.set('couponFloorGroups', input.couponFloorGroups);
+        // 平台店铺名片（批量维护）：null 表示清除该属性
+        if (input.rating !== undefined) cf.set('rating', input.rating ?? null);
+        if (input.businessHours !== undefined) cf.set('businessHours', input.businessHours || null);
+        if (input.minOrderAmount !== undefined) cf.set('minOrderAmount', input.minOrderAmount || null);
         if (input.firstBuyDiscount !== undefined) cf.set('firstBuyDiscount', input.firstBuyDiscount);
         if (input.couponCampaign !== undefined) cf.set('couponCampaign', input.couponCampaign);
         // 买单券监管参数组（T4）：0/null 清除限制（宽松默认），>0 配置后生效

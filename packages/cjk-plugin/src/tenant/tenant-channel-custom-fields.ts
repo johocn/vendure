@@ -205,6 +205,22 @@ export const tenantChannelCustomFields: CustomFields = {
             ],
         },
         {
+            name: 'businessHours',
+            type: 'string',
+            nullable: true,
+            label: [
+                { languageCode: LanguageCode.zh_Hans, value: '营业时间' },
+                { languageCode: LanguageCode.en, value: 'Business Hours' },
+            ],
+            description: [
+                {
+                    languageCode: LanguageCode.zh_Hans,
+                    value: '如 09:00-21:00（支持跨天 18:00-02:00）；平台店铺卡片展示，留空不展示',
+                },
+                { languageCode: LanguageCode.en, value: 'e.g. 09:00-21:00; shown on platform shop cards' },
+            ],
+        },
+        {
             name: 'merchantStatus',
             type: 'string',
             nullable: true,

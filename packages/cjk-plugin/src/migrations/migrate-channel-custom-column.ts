@@ -81,6 +81,30 @@ export class ChannelCustomColumnMigration implements OnApplicationBootstrap {
                         }),
                     );
                 }
+                // businessHours 营业时间（如 09:00-21:00，平台店铺卡片展示）
+                const BUSINESS_HOURS_COL = 'customFieldsBusinesshours';
+                if (!(await queryRunner.hasColumn(tableName, BUSINESS_HOURS_COL))) {
+                    await queryRunner.addColumn(
+                        tableName,
+                        new TableColumn({
+                            name: BUSINESS_HOURS_COL,
+                            type: 'varchar(255)',
+                            isNullable: true,
+                        }),
+                    );
+                }
+                // minOrderAmount 起送价（分）：字段早已声明，生产 DB_SYNC=0 时需确保列存在
+                const MIN_ORDER_COL = 'customFieldsMinorderamount';
+                if (!(await queryRunner.hasColumn(tableName, MIN_ORDER_COL))) {
+                    await queryRunner.addColumn(
+                        tableName,
+                        new TableColumn({
+                            name: MIN_ORDER_COL,
+                            type: 'int',
+                            isNullable: true,
+                        }),
+                    );
+                }
             } finally {
                 await queryRunner.release();
             }

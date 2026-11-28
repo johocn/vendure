@@ -1092,6 +1092,10 @@ function mergeCustomFields<T extends { name: string }>(
                     storefrontMode: String
                     storefrontHomeLayout: String
                     couponFloorGroups: String
+                    # 平台店铺名片（批量维护）：评分 / 营业时间 / 起送价（分，null=清除）
+                    rating: Float
+                    businessHours: String
+                    minOrderAmount: Int
                     # 运营设置（service 已支持落库，此处补齐声明；均为可空局部更新）
                     firstBuyDiscount: Int
                     # couponCampaign 以 JSON 字符串存储（Channel customFields 为 string(4096)）
@@ -2227,6 +2231,7 @@ function mergeCustomFields<T extends { name: string }>(
                     industryGroup: String!
                     logo: String
                     rating: Float
+                    businessHours: String
                     geo: ShopGeo
                     businessStatus: String
                     minPrice: Float
