@@ -86,6 +86,12 @@ export interface ShopTopProduct {
     sales: number;
 }
 
+/** 平台首页「今日热销」跨店商品（按销量降序，带所属店铺信息） */
+export interface ShopHotProduct extends ShopTopProduct {
+    shopCode: string;
+    shopName: string;
+}
+
 /** 平台首页店铺发现结果（服务端分页，保证大数据量与多端一致） */
 export interface ShopDiscoveryResult {
     items: ShopChannelEntry[];
@@ -327,11 +333,7 @@ export class DomainResolverService {
                 // 推荐商品属于增强信息，查询失败时保持空数组
             }
         }
-        const req: any = (ctx as any).req;
-        const protoHeader = req?.headers?.['x-forwarded-proto'];
-        const protocol = (Array.isArray(protoHeader) ? protoHeader[0] : protoHeader) || 'https';
-        const host = req?.headers?.host || 'www.lindabang.cn';
-        const assetPrefix = `${protocol}://${host}/assets/`;
+        const assetPrefix = this.assetPrefixOf(ctx);
         for (const item of items) {
             const list = cached.byCode.get(item.code) ?? [];
             item.topProducts = list.map(p => ({
@@ -349,10 +351,83 @@ export class DomainResolverService {
         }
     }
 
+    /** 当前请求的资产绝对地址前缀（与 Asset.preview 默认解析口径一致） */
+    private assetPrefixOf(ctx: RequestContext): string {
+        const req: any = (ctx as any).req;
+        const protoHeader = req?.headers?.['x-forwarded-proto'];
+        const protocol = (Array.isArray(protoHeader) ? protoHeader[0] : protoHeader) || 'https';
+        const host = req?.headers?.host || 'www.lindabang.cn';
+        return `${protocol}://${host}/assets/`;
+    }
+
+    /** 「今日热销」跨店商品流缓存（同推荐商品，按语言缓存 60s，相对图片地址） */
+    private readonly hotProductsCache = new Map<
+        string,
+        {
+            at: number;
+            items: Array<Omit<ShopHotProduct, 'image'> & { imagePath: string | null }>;
+        }
+    >();
+
+    /**
+     * 平台首页「今日热销」：跨店商品按近 30 天销量降序，同销量按人工精选与上架顺序。
+     * 默认渠道的商品属于平台自营测试数据，不进入热销流；同商品跨渠道只保留一条。
+     */
+    async listHotProducts(ctx: RequestContext, limit?: number | null): Promise<ShopHotProduct[]> {
+        const entries = await this.listShopChannels(ctx);
+        // 仅官方店进入热销流：未完成商户入驻的测试渠道（如 t21）不对外展示；默认渠道为平台自营测试数据
+        const shops = entries.filter(e => e.code !== DEFAULT_CHANNEL_CODE && e.isOfficial);
+        const languageCode = ctx.languageCode || 'zh_Hans';
+        const now = Date.now();
+        let cached = this.hotProductsCache.get(languageCode);
+        if (!cached || now - cached.at > DomainResolverService.TOP_PRODUCTS_TTL_MS) {
+            let items: Array<Omit<ShopHotProduct, 'image'> & { imagePath: string | null }> = [];
+            try {
+                const nameByCode = new Map(shops.map(s => [s.code, s.name || s.code]));
+                const rows = await this.loadTopProducts(
+                    languageCode,
+                    shops.map(s => s.code),
+                    'hot',
+                );
+                const seen = new Set<string>();
+                for (const row of rows) {
+                    if (seen.has(row.id)) continue;
+                    seen.add(row.id);
+                    items.push({
+                        id: row.id,
+                        name: row.name,
+                        slug: row.slug,
+                        imagePath: row.image_path ?? null,
+                        price: Number(row.price),
+                        sales: Number(row.sales) || 0,
+                        shopCode: row.channelCode,
+                        shopName: nameByCode.get(row.channelCode) || row.channelCode,
+                    });
+                }
+            } catch {
+                // 热销流属于首页增强模块，查询失败时返回空列表
+                items = [];
+            }
+            cached = { at: now, items };
+            this.hotProductsCache.set(languageCode, cached);
+        }
+        const prefix = this.assetPrefixOf(ctx);
+        const max = Math.max(1, Math.min(20, Math.floor(limit || 10)));
+        return cached.items.slice(0, max).map(p => ({
+            ...p,
+            image: p.imagePath
+                ? /^https?:\/\//.test(p.imagePath)
+                    ? p.imagePath
+                    : `${prefix}${p.imagePath}`
+                : null,
+        }));
+    }
+
     /** 一条 SQL 取多个渠道的推荐商品候选（每店最多取 3 条在内存里截断） */
     private async loadTopProducts(
         languageCode: string,
         channelCodes: string[],
+        orderBy: 'channel' | 'hot' = 'channel',
     ): Promise<
         Array<{
             channelCode: string;
@@ -414,11 +489,19 @@ export class DomainResolverService {
                AND pr.price IS NOT NULL
                AND pr.price > 0
                AND pt.name IS NOT NULL
-             ORDER BY c.code ASC,
-                      COALESCE(p."customFieldsHomerecommend", false) DESC,
-                      COALESCE(p."customFieldsHomerecommendsort", 0) DESC,
-                      COALESCE(s.qty, 0) DESC,
-                      p.id ASC`,
+             ORDER BY ${
+                 orderBy === 'hot'
+                     ? `COALESCE(s.qty, 0) DESC,
+                        COALESCE(p."customFieldsHomerecommend", false) DESC,
+                        COALESCE(p."customFieldsHomerecommendsort", 0) DESC,
+                        c.code ASC,
+                        p.id ASC`
+                     : `c.code ASC,
+                        COALESCE(p."customFieldsHomerecommend", false) DESC,
+                        COALESCE(p."customFieldsHomerecommendsort", 0) DESC,
+                        COALESCE(s.qty, 0) DESC,
+                        p.id ASC`
+             }`,
             [languageCode, channelCodes],
         );
     }

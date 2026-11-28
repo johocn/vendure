@@ -1,6 +1,6 @@
 import { Allow, Ctx, Permission, RequestContext } from '@vendure/core';
 import { Query, Resolver, Args } from '@nestjs/graphql';
-import { DomainResolverService, DomainResolveResult, ChannelResolveResult, ShopChannelEntry, ShopDiscoveryResult } from './domain-resolver.service';
+import { DomainResolverService, DomainResolveResult, ChannelResolveResult, ShopChannelEntry, ShopDiscoveryResult, ShopHotProduct } from './domain-resolver.service';
 
 @Resolver()
 export class DomainShopResolver {
@@ -50,5 +50,15 @@ export class DomainShopResolver {
         return this.domainResolverService.discoverShopChannels(ctx, {
             group, industry, keyword, sort, page, pageSize, minRating, priceMin, priceMax,
         });
+    }
+
+    /** 平台首页「今日热销」跨店商品流：按近 30 天销量降序，公开查询。 */
+    @Query()
+    @Allow(Permission.Public)
+    async platformHotProducts(
+        @Ctx() ctx: RequestContext,
+        @Args('limit') limit?: number,
+    ): Promise<ShopHotProduct[]> {
+        return this.domainResolverService.listHotProducts(ctx, limit);
     }
 }

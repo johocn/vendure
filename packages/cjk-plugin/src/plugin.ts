@@ -2245,6 +2245,16 @@ function mergeCustomFields<T extends { name: string }>(
                     price: Float!
                     sales: Int!
                 }
+                type PlatformHotProduct {
+                    id: ID!
+                    name: String!
+                    slug: String!
+                    image: String
+                    price: Float!
+                    sales: Int!
+                    shopCode: String!
+                    shopName: String!
+                }
                 type ShopGeo {
                     lat: Float!
                     lng: Float!
@@ -2258,6 +2268,7 @@ function mergeCustomFields<T extends { name: string }>(
                 extend type Query {
                     shopChannels: [ShopChannel!]!
                     shopDiscovery(group: String, industry: String, keyword: String, sort: String, page: Int, pageSize: Int, minRating: Float, priceMin: Float, priceMax: Float): ShopDiscoveryResult!
+                    platformHotProducts(limit: Int): [PlatformHotProduct!]!
                 }
 
                 type DistrictNode {
