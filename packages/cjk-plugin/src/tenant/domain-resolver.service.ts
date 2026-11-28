@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Channel, ChannelService, RequestContext } from '@vendure/core';
+import { Channel, ChannelService, RequestContext, TransactionalConnection } from '@vendure/core';
 
 export interface DomainResolveResult {
     token: string;
@@ -69,6 +69,21 @@ export interface ShopChannelEntry {
     businessStatus: string | null;
     /** 起送/起售金额（暂无数据源 → null） */
     minPrice: number | null;
+    /** 平台首页店铺卡推荐商品（最多 3 个；无商品 → 空数组） */
+    topProducts: ShopTopProduct[];
+}
+
+/** 平台首页店铺卡推荐商品（价格单位：分，与 shop-api 其它价格口径一致） */
+export interface ShopTopProduct {
+    id: string;
+    name: string;
+    /** 商品 slug（站内详情页路由参数） */
+    slug: string;
+    /** 主图绝对地址（featuredAsset 优先，回退首个商品图；无图 → null） */
+    image: string | null;
+    price: number;
+    /** 近 30 天销量（按渠道统计，排除取消单） */
+    sales: number;
 }
 
 /** 平台首页店铺发现结果（服务端分页，保证大数据量与多端一致） */
@@ -137,7 +152,10 @@ export async function resolveChannelByDomain(
 
 @Injectable()
 export class DomainResolverService {
-    constructor(private channelService: ChannelService) {}
+    constructor(
+        private channelService: ChannelService,
+        private connection: TransactionalConnection,
+    ) {}
 
     async resolveByDomain(ctx: RequestContext, host: string): Promise<DomainResolveResult | null> {
         return resolveChannelByDomain(this.channelService, host);
@@ -259,12 +277,150 @@ export class DomainResolverService {
         const page = Math.max(1, Math.floor(filter.page || 1));
         const pageSize = Math.min(MAX_DISCOVERY_PAGE_SIZE, Math.max(1, Math.floor(filter.pageSize || 20)));
         const totalItems = items.length;
+        const pageItems = items.slice((page - 1) * pageSize, page * pageSize);
+        await this.attachTopProducts(ctx, pageItems);
         return {
-            items: items.slice((page - 1) * pageSize, page * pageSize),
+            items: pageItems,
             totalItems,
             page,
             pageSize,
         };
+    }
+
+    /** 推荐商品缓存：按语言缓存 60s，值为相对 preview 地址；图片前缀在响应时按请求域名拼接 */
+    private readonly topProductsCache = new Map<
+        string,
+        { at: number; byCode: Map<string, Array<Omit<ShopTopProduct, 'image'> & { imagePath: string | null }>> }
+    >();
+
+    private static readonly TOP_PRODUCTS_TTL_MS = 60_000;
+
+    /** 按店铺补齐推荐商品（人工精选优先 → 近 30 天销量 → 上架顺序），失败不影响店铺发现主流程 */
+    private async attachTopProducts(ctx: RequestContext, items: ShopChannelEntry[]): Promise<void> {
+        if (!items.length) return;
+        const languageCode = ctx.languageCode || 'zh_Hans';
+        const now = Date.now();
+        let cached = this.topProductsCache.get(languageCode);
+        if (!cached || now - cached.at > DomainResolverService.TOP_PRODUCTS_TTL_MS) {
+            cached = { at: now, byCode: new Map() };
+            this.topProductsCache.set(languageCode, cached);
+        }
+        const missing = items.map(i => i.code).filter(code => !cached!.byCode.has(code));
+        if (missing.length) {
+            // 先占位空数组：查询异常或商品缺失的店铺不会反复回源
+            for (const code of missing) cached.byCode.set(code, []);
+            try {
+                const rows = await this.loadTopProducts(languageCode, missing);
+                for (const row of rows) {
+                    const list = cached.byCode.get(row.channelCode);
+                    if (!list || list.length >= 3) continue;
+                    list.push({
+                        id: row.id,
+                        name: row.name,
+                        slug: row.slug,
+                        imagePath: row.image_path ?? null,
+                        price: Number(row.price),
+                        sales: Number(row.sales) || 0,
+                    });
+                }
+            } catch {
+                // 推荐商品属于增强信息，查询失败时保持空数组
+            }
+        }
+        const req: any = (ctx as any).req;
+        const protoHeader = req?.headers?.['x-forwarded-proto'];
+        const protocol = (Array.isArray(protoHeader) ? protoHeader[0] : protoHeader) || 'https';
+        const host = req?.headers?.host || 'www.lindabang.cn';
+        const assetPrefix = `${protocol}://${host}/assets/`;
+        for (const item of items) {
+            const list = cached.byCode.get(item.code) ?? [];
+            item.topProducts = list.map(p => ({
+                id: p.id,
+                name: p.name,
+                slug: p.slug,
+                image: p.imagePath
+                    ? /^https?:\/\//.test(p.imagePath)
+                        ? p.imagePath
+                        : `${assetPrefix}${p.imagePath}`
+                    : null,
+                price: p.price,
+                sales: p.sales,
+            }));
+        }
+    }
+
+    /** 一条 SQL 取多个渠道的推荐商品候选（每店最多取 3 条在内存里截断） */
+    private async loadTopProducts(
+        languageCode: string,
+        channelCodes: string[],
+    ): Promise<
+        Array<{
+            channelCode: string;
+            id: string;
+            name: string;
+            slug: string;
+            image_path: string | null;
+            price: number;
+            sales: number;
+        }>
+    > {
+        return this.connection.rawConnection.query(
+            `SELECT c.code AS "channelCode",
+                    p.id::text AS id,
+                    pt.name AS name,
+                    pt.slug AS slug,
+                    COALESCE(fa.preview, la.preview) AS image_path,
+                    pr.price AS price,
+                    COALESCE(s.qty, 0)::int AS sales
+             FROM product p
+             JOIN product_channels_channel pc ON pc."productId" = p.id
+             JOIN channel c ON c.id = pc."channelId" AND c.code = ANY($2)
+             LEFT JOIN LATERAL (
+                 SELECT t.name, t.slug
+                 FROM product_translation t
+                 WHERE t."baseId" = p.id
+                 ORDER BY (t."languageCode" = $1) DESC, t."languageCode" ASC
+                 LIMIT 1
+             ) pt ON true
+             LEFT JOIN asset fa ON fa.id = p."featuredAssetId"
+             LEFT JOIN LATERAL (
+                 SELECT a.preview
+                 FROM product_asset paj
+                 JOIN asset a ON a.id = paj."assetId"
+                 WHERE paj."productId" = p.id
+                 ORDER BY paj."assetId"
+                 LIMIT 1
+             ) la ON true
+             LEFT JOIN LATERAL (
+                 SELECT MIN(pvp.price) AS price
+                 FROM product_variant v
+                 JOIN product_variant_price pvp ON pvp."variantId" = v.id AND pvp."channelId" = c.id
+                 WHERE v."productId" = p.id AND v.enabled = true AND v."deletedAt" IS NULL
+             ) pr ON true
+             LEFT JOIN (
+                 SELECT occ."channelId" AS channel_id,
+                        v2."productId" AS product_id,
+                        SUM(ol.quantity) AS qty
+                 FROM order_line ol
+                 JOIN "order" o ON o.id = ol."orderId"
+                 JOIN order_channels_channel occ ON occ."orderId" = o.id
+                 JOIN product_variant v2 ON v2.id = ol."productVariantId"
+                 WHERE o."orderPlacedAt" >= now() - interval '30 days'
+                   AND o.state NOT IN ('Cancelled', 'Modifying')
+                 GROUP BY occ."channelId", v2."productId"
+             ) s ON s.channel_id = c.id AND s.product_id = p.id
+             WHERE p."deletedAt" IS NULL
+               AND p.enabled = true
+               AND pr.price IS NOT NULL
+               AND pr.price > 0
+               AND pt.name IS NOT NULL
+             ORDER BY c.code ASC,
+                      COALESCE(p."customFieldsHomerecommend", false) DESC,
+                      COALESCE(p."customFieldsHomerecommendsort", 0) DESC,
+                      COALESCE(s.qty, 0) DESC,
+                      p.id ASC`,
+            [languageCode, channelCodes],
+        );
     }
 }
 
@@ -310,6 +466,8 @@ export function toShopChannelEntries(
                         : typeof cf.minPrice === 'number'
                           ? cf.minPrice
                           : null,
+                // 推荐商品由 discoverShopChannels 分页后批量补齐，其余场景保持空数组
+                topProducts: [],
             };
         })
         .sort((a, b) => {

@@ -2235,6 +2235,15 @@ function mergeCustomFields<T extends { name: string }>(
                     geo: ShopGeo
                     businessStatus: String
                     minPrice: Float
+                    topProducts: [PlatformTopProduct!]!
+                }
+                type PlatformTopProduct {
+                    id: ID!
+                    name: String!
+                    slug: String!
+                    image: String
+                    price: Float!
+                    sales: Int!
                 }
                 type ShopGeo {
                     lat: Float!

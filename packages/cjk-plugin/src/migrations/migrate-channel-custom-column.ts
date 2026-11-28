@@ -105,6 +105,33 @@ export class ChannelCustomColumnMigration implements OnApplicationBootstrap {
                         }),
                     );
                 }
+
+                // 商品「首页推荐」字段（平台首页店铺卡推荐位，生产 DB_SYNC=0 时补列）
+                const productTable = this.connection.getMetadata('Product').tableName;
+                const PRODUCT_RECOMMEND_COL = 'customFieldsHomerecommend';
+                if (!(await queryRunner.hasColumn(productTable, PRODUCT_RECOMMEND_COL))) {
+                    await queryRunner.addColumn(
+                        productTable,
+                        new TableColumn({
+                            name: PRODUCT_RECOMMEND_COL,
+                            type: 'boolean',
+                            isNullable: false,
+                            default: false,
+                        }),
+                    );
+                }
+                const PRODUCT_RECOMMEND_SORT_COL = 'customFieldsHomerecommendsort';
+                if (!(await queryRunner.hasColumn(productTable, PRODUCT_RECOMMEND_SORT_COL))) {
+                    await queryRunner.addColumn(
+                        productTable,
+                        new TableColumn({
+                            name: PRODUCT_RECOMMEND_SORT_COL,
+                            type: 'int',
+                            isNullable: false,
+                            default: 0,
+                        }),
+                    );
+                }
             } finally {
                 await queryRunner.release();
             }
