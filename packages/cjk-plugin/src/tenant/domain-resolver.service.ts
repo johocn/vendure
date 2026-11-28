@@ -80,6 +80,30 @@ export interface ShopDiscoveryResult {
 /** Vendure 默认渠道的 code —— 标记 isDefault，便于前端提供「返回平台店」入口 */
 const DEFAULT_CHANNEL_CODE = '__default_channel__';
 
+/** 店铺发现单页上限：公开接口不接受无上限分页，避免一次拉全量渠道 */
+const MAX_DISCOVERY_PAGE_SIZE = 200;
+
+/** 细类中文名：让「美容美发」等行业热词可直接命中店铺（与前端展示口径一致） */
+const INDUSTRY_KEYWORD_LABELS: Record<string, string> = {
+    catering: '外卖',
+    entertainment: '休闲娱乐',
+    beauty: '美容美发',
+    hotel: '酒店民宿',
+    service: '生活服务',
+    education: '教育培训',
+    retail: '商超零售',
+    fresh: '生鲜果蔬',
+    other: '其他',
+};
+
+/** 大类中文名：让「休闲娱乐」等大类热词覆盖该大类下的全部店铺 */
+const GROUP_KEYWORD_LABELS: Record<string, string> = {
+    food: '外卖',
+    leisure: '休闲娱乐',
+    life: '生活服务',
+    other: '商超购物',
+};
+
 /**
  * 按请求 Host 解析渠道（多租户路由/回调共用）。
  *
@@ -176,19 +200,45 @@ export class DomainResolverService {
             sort?: string | null;
             page?: number | null;
             pageSize?: number | null;
+            /** 评分下限（如 4.0 / 4.5）；未配置评分的店铺不参与该筛选 */
+            minRating?: number | null;
+            /** 价格区间下限/上限（元，闭区间）；未配置价格的店铺不参与该筛选 */
+            priceMin?: number | null;
+            priceMax?: number | null;
         } = {},
     ): Promise<ShopDiscoveryResult> {
         const all = await this.listShopChannels(ctx);
         const group = (filter.group || 'all').toLowerCase();
         const industry = (filter.industry || '').toLowerCase();
         const keyword = (filter.keyword || '').trim().toLowerCase();
+        const minRating = typeof filter.minRating === 'number' ? filter.minRating : null;
+        const priceMin = typeof filter.priceMin === 'number' ? filter.priceMin : null;
+        const priceMax = typeof filter.priceMax === 'number' ? filter.priceMax : null;
 
         let items = all.filter(entry => {
             if (group !== 'all' && entry.industryGroup !== group) return false;
             if (industry && (entry.industryType || '').toLowerCase() !== industry) return false;
             if (keyword) {
-                const hay = `${entry.name ?? ''} ${entry.code}`.toLowerCase();
+                // 名称/编码之外，也匹配细类与大类中文名：搜索建议里的行业热词可直接命中
+                const hay = [
+                    entry.name ?? '',
+                    entry.code,
+                    INDUSTRY_KEYWORD_LABELS[entry.industryType || ''] ?? '',
+                    GROUP_KEYWORD_LABELS[entry.industryGroup] ?? '',
+                ]
+                    .join(' ')
+                    .toLowerCase();
                 if (!hay.includes(keyword)) return false;
+            }
+            // 评分/价格：无数据的店铺视为不命中（筛选即「有该属性且满足条件」）
+            if (minRating != null && !(typeof entry.rating === 'number' && entry.rating >= minRating)) {
+                return false;
+            }
+            if (priceMin != null && !(typeof entry.minPrice === 'number' && entry.minPrice >= priceMin)) {
+                return false;
+            }
+            if (priceMax != null && !(typeof entry.minPrice === 'number' && entry.minPrice <= priceMax)) {
+                return false;
             }
             return true;
         });
@@ -205,7 +255,7 @@ export class DomainResolverService {
         }
 
         const page = Math.max(1, Math.floor(filter.page || 1));
-        const pageSize = Math.min(50, Math.max(1, Math.floor(filter.pageSize || 20)));
+        const pageSize = Math.min(MAX_DISCOVERY_PAGE_SIZE, Math.max(1, Math.floor(filter.pageSize || 20)));
         const totalItems = items.length;
         return {
             items: items.slice((page - 1) * pageSize, page * pageSize),

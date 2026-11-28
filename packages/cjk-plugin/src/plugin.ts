@@ -2243,7 +2243,7 @@ function mergeCustomFields<T extends { name: string }>(
                 }
                 extend type Query {
                     shopChannels: [ShopChannel!]!
-                    shopDiscovery(group: String, industry: String, keyword: String, sort: String, page: Int, pageSize: Int): ShopDiscoveryResult!
+                    shopDiscovery(group: String, industry: String, keyword: String, sort: String, page: Int, pageSize: Int, minRating: Float, priceMin: Float, priceMax: Float): ShopDiscoveryResult!
                 }
 
                 type DistrictNode {

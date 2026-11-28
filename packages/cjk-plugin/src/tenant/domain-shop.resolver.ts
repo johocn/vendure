@@ -32,7 +32,7 @@ export class DomainShopResolver {
         return this.domainResolverService.listShopChannels(ctx);
     }
 
-    /** 平台聚合首页的店铺发现：大类/细类/关键词筛选 + 分页。公开查询，口径同 shopChannels。 */
+    /** 平台聚合首页的店铺发现：大类/细类/关键词/评分/价格区间筛选 + 分页。公开查询，口径同 shopChannels。 */
     @Query()
     @Allow(Permission.Public)
     async shopDiscovery(
@@ -43,9 +43,12 @@ export class DomainShopResolver {
         @Args('sort') sort?: string,
         @Args('page') page?: number,
         @Args('pageSize') pageSize?: number,
+        @Args('minRating') minRating?: number,
+        @Args('priceMin') priceMin?: number,
+        @Args('priceMax') priceMax?: number,
     ): Promise<ShopDiscoveryResult> {
         return this.domainResolverService.discoverShopChannels(ctx, {
-            group, industry, keyword, sort, page, pageSize,
+            group, industry, keyword, sort, page, pageSize, minRating, priceMin, priceMax,
         });
     }
 }
