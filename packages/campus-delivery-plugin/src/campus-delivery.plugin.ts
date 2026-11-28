@@ -3055,6 +3055,27 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     topEvents: [CampusEventCount!]!
                 }
 
+                """平台投放统计：单频道卡分组"""
+                type CampusAdGroupStat {
+                    group: String!
+                    impressions: Int!
+                    clicks: Int!
+                }
+
+                """平台投放统计：Banner 点击"""
+                type CampusAdBannerStat {
+                    title: String!
+                    clicks: Int!
+                }
+
+                """平台首页 Banner / 频道卡投放统计（跨渠道聚合）"""
+                type CampusPlatformAdStats {
+                    totalImpressions: Int!
+                    totalClicks: Int!
+                    groups: [CampusAdGroupStat!]!
+                    banners: [CampusAdBannerStat!]!
+                }
+
                 type CampusTrackEvent implements Node {
                     id: ID!
                     eventName: String!
@@ -3157,6 +3178,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                 extend type Query {
                     campusTrackEventStats: CampusTrackEventStats!
                     campusTrackEventList(eventName: String, skip: Int, take: Int): CampusTrackEventList!
+                    campusPlatformAdStats(take: Int): CampusPlatformAdStats!
                     campusErrorReportList(level: String, skip: Int, take: Int): CampusErrorReportList!
                 }
             `;

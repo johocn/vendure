@@ -46,6 +46,15 @@ export class TelemetryAdminResolver {
 
     @Query()
     @Allow(CampusPermissions.CampusViewDispatch as any)
+    async campusPlatformAdStats(
+        @Ctx() ctx: RequestContext,
+        @Args({ name: 'take', type: () => Number, nullable: true }) take?: number,
+    ): Promise<any> {
+        return this.telemetry.platformAdStats(ctx, take);
+    }
+
+    @Query()
+    @Allow(CampusPermissions.CampusViewDispatch as any)
     async campusErrorReportList(
         @Ctx() ctx: RequestContext,
         @Args({ name: 'level', type: () => String, nullable: true }) level?: string,

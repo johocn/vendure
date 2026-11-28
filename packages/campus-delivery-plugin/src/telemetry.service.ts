@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Customer, Logger, RequestContext, TransactionalConnection } from '@vendure/core';
-import { MoreThanOrEqual } from 'typeorm';
+import { MoreThanOrEqual, In } from 'typeorm';
 
 import { CampusTrackEvent, CampusErrorReport } from './telemetry.entities';
 import {
@@ -29,6 +29,20 @@ export interface AdminListOptions {
     /** 事件名精确过滤 / 错误等级过滤 */
     filter?: string;
 }
+
+/** 平台首页投放统计（跨渠道聚合，见 platformAdStats 注释） */
+export interface PlatformAdStats {
+    totalImpressions: number;
+    totalClicks: number;
+    groups: Array<{ group: string; impressions: number; clicks: number }>;
+    banners: Array<{ title: string; clicks: number }>;
+}
+
+const PLATFORM_AD_EVENTS = [
+    'platform_channel_impression',
+    'platform_channel_click',
+    'platform_banner_click',
+];
 
 const TREND_DAYS = 7;
 const TOP_EVENTS = 5;
@@ -228,6 +242,54 @@ export class TelemetryService {
                 createdAt: e.createdAt,
             })),
             totalItems,
+        };
+    }
+
+    /**
+     * 平台首页投放统计：跨渠道聚合最近 N 条 platform_* 埋点。
+     *
+     * 平台聚合首页跑在默认渠道，而后台管理员常停留在某个店铺渠道；
+     * 若沿用 ctx.channelId 过滤会查不到数据，因此这里刻意不加渠道条件
+     * （查询仅开放给平台运营权限，且事件名限定为平台投放三类）。
+     */
+    async platformAdStats(ctx: RequestContext, take?: number): Promise<PlatformAdStats> {
+        const repo = this.connection.getRepository(ctx, CampusTrackEvent);
+        const rows = await repo.find({
+            where: { eventName: In(PLATFORM_AD_EVENTS) } as any,
+            order: { createdAt: 'DESC' } as any,
+            take: Math.min(10000, Math.max(1, Math.floor(take || 5000))),
+        });
+
+        const impressions = new Map<string, number>();
+        const clicks = new Map<string, number>();
+        const banners = new Map<string, number>();
+        for (const row of rows) {
+            const props: any = row.props || {};
+            if (row.eventName === 'platform_channel_impression') {
+                for (const g of String(props.groups || '').split('|').filter(Boolean)) {
+                    impressions.set(g, (impressions.get(g) || 0) + 1);
+                }
+            } else if (row.eventName === 'platform_channel_click') {
+                const g = String(props.group || '');
+                if (g) clicks.set(g, (clicks.get(g) || 0) + 1);
+            } else if (row.eventName === 'platform_banner_click') {
+                const t = String(props.title || '');
+                if (t) banners.set(t, (banners.get(t) || 0) + 1);
+            }
+        }
+
+        const keys = new Set([...impressions.keys(), ...clicks.keys()]);
+        return {
+            totalImpressions: [...impressions.values()].reduce((a, b) => a + b, 0),
+            totalClicks: [...clicks.values()].reduce((a, b) => a + b, 0),
+            groups: [...keys].map(group => ({
+                group,
+                impressions: impressions.get(group) || 0,
+                clicks: clicks.get(group) || 0,
+            })),
+            banners: [...banners.entries()]
+                .map(([title, count]) => ({ title, clicks: count }))
+                .sort((a, b) => b.clicks - a.clicks),
         };
     }
 
