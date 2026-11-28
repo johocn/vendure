@@ -3062,8 +3062,15 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     clicks: Int!
                 }
 
-                """平台投放统计：Banner 点击"""
+                """平台投放统计：Banner 曝光与点击"""
                 type CampusAdBannerStat {
+                    title: String!
+                    impressions: Int!
+                    clicks: Int!
+                }
+
+                """平台投放统计：神券位点击（title 为券面标题）"""
+                type CampusAdCouponStat {
                     title: String!
                     clicks: Int!
                 }
@@ -3098,6 +3105,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     totalClicks: Int!
                     groups: [CampusAdGroupStat!]!
                     banners: [CampusAdBannerStat!]!
+                    coupons: [CampusAdCouponStat!]!
                     recommends: [CampusAdRecommendStat!]!
                     ads: [CampusAdItemStat!]!
                     searches: [CampusAdSearchStat!]!

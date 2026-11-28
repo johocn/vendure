@@ -35,7 +35,9 @@ export interface PlatformAdStats {
     totalImpressions: number;
     totalClicks: number;
     groups: Array<{ group: string; impressions: number; clicks: number }>;
-    banners: Array<{ title: string; clicks: number }>;
+    banners: Array<{ title: string; impressions: number; clicks: number }>;
+    /** 神券位点击：title 为券面标题（未配置跳转也有点击兴趣记录） */
+    coupons: Array<{ title: string; clicks: number }>;
     /** 推荐商品曝光/点击/下单：module = nearby / likes / hot / shop_hot / similar，impressions 为商品曝光数，revenue 单位分 */
     recommends: Array<{ module: string; impressions: number; clicks: number; orders: number; revenue: number }>;
     /** 首页广告位投放：id 为投放维度，impressions 为曝光数（每次曝光上报一条） */
@@ -47,7 +49,9 @@ export interface PlatformAdStats {
 const PLATFORM_AD_EVENTS = [
     'platform_channel_impression',
     'platform_channel_click',
+    'platform_banner_impression',
     'platform_banner_click',
+    'platform_coupon_click',
     'platform_recommend_impression',
     'platform_shop_product_click',
     'platform_hot_product_click',
@@ -276,6 +280,8 @@ export class TelemetryService {
         const impressions = new Map<string, number>();
         const clicks = new Map<string, number>();
         const banners = new Map<string, number>();
+        const bannerImpressions = new Map<string, number>();
+        const couponClicks = new Map<string, number>();
         const recommendImpressions = new Map<string, number>();
         const recommendClicks = new Map<string, number>();
         const recommendOrders = new Map<string, number>();
@@ -294,9 +300,18 @@ export class TelemetryService {
             } else if (row.eventName === 'platform_channel_click') {
                 const g = String(props.group || '');
                 if (g) clicks.set(g, (clicks.get(g) || 0) + 1);
+            } else if (row.eventName === 'platform_banner_impression') {
+                // Banner 曝光：每次进入平台首页上报本次可见 Banner 标题集合（| 分隔）
+                for (const t of String(props.titles || '').split('|').filter(Boolean)) {
+                    bannerImpressions.set(t, (bannerImpressions.get(t) || 0) + 1);
+                }
             } else if (row.eventName === 'platform_banner_click') {
                 const t = String(props.title || '');
                 if (t) banners.set(t, (banners.get(t) || 0) + 1);
+            } else if (row.eventName === 'platform_coupon_click') {
+                // 神券位点击：按券面标题聚合（未配置跳转的点击也计入，反映券位吸引力）
+                const t = String(props.title || '');
+                if (t) couponClicks.set(t, (couponClicks.get(t) || 0) + 1);
             } else if (row.eventName === 'platform_recommend_impression') {
                 // 每次上报带该模块本次曝光的商品数，累加得到「商品曝光数」
                 const m = String(props.module || '');
@@ -350,6 +365,7 @@ export class TelemetryService {
             ...recommendOrders.keys(),
         ]);
         const adIds = new Set([...adImpressions.keys(), ...adClicks.keys()]);
+        const bannerTitles = new Set([...bannerImpressions.keys(), ...banners.keys()]);
         return {
             totalImpressions: [...impressions.values()].reduce((a, b) => a + b, 0),
             totalClicks: [...clicks.values()].reduce((a, b) => a + b, 0),
@@ -358,8 +374,15 @@ export class TelemetryService {
                 impressions: impressions.get(group) || 0,
                 clicks: clicks.get(group) || 0,
             })),
-            banners: [...banners.entries()]
-                .map(([title, count]) => ({ title, clicks: count }))
+            banners: [...bannerTitles]
+                .map(title => ({
+                    title,
+                    impressions: bannerImpressions.get(title) || 0,
+                    clicks: banners.get(title) || 0,
+                }))
+                .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions),
+            coupons: [...couponClicks.entries()]
+                .map(([title, clicks]) => ({ title, clicks }))
                 .sort((a, b) => b.clicks - a.clicks),
             recommends: [...recommendModules].map(module => ({
                 module,
