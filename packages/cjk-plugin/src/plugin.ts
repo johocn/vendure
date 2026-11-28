@@ -2270,6 +2270,8 @@ function mergeCustomFields<T extends { name: string }>(
                     shopDiscovery(group: String, industry: String, keyword: String, sort: String, page: Int, pageSize: Int, minRating: Float, priceMin: Float, priceMax: Float): ShopDiscoveryResult!
                     platformHotProducts(limit: Int): [PlatformHotProduct!]!
                     platformSearchProducts(keyword: String!, group: String, industry: String, limit: Int): [PlatformHotProduct!]!
+                    platformShopHotProducts(limit: Int): [PlatformTopProduct!]!
+                    similarShops(limit: Int): [ShopChannel!]!
                 }
 
                 type DistrictNode {

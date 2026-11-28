@@ -1,6 +1,6 @@
 import { Allow, Ctx, Permission, RequestContext } from '@vendure/core';
 import { Query, Resolver, Args } from '@nestjs/graphql';
-import { DomainResolverService, DomainResolveResult, ChannelResolveResult, ShopChannelEntry, ShopDiscoveryResult, ShopHotProduct } from './domain-resolver.service';
+import { DomainResolverService, DomainResolveResult, ChannelResolveResult, ShopChannelEntry, ShopDiscoveryResult, ShopHotProduct, ShopTopProduct } from './domain-resolver.service';
 
 @Resolver()
 export class DomainShopResolver {
@@ -60,6 +60,26 @@ export class DomainShopResolver {
         @Args('limit') limit?: number,
     ): Promise<ShopHotProduct[]> {
         return this.domainResolverService.listHotProducts(ctx, limit);
+    }
+
+    /** 店铺详情页「本店热销」：当前渠道自身商品，按近 30 天销量降序。 */
+    @Query()
+    @Allow(Permission.Public)
+    async platformShopHotProducts(
+        @Ctx() ctx: RequestContext,
+        @Args('limit') limit?: number,
+    ): Promise<ShopTopProduct[]> {
+        return this.domainResolverService.listShopHotProducts(ctx, limit);
+    }
+
+    /** 店铺详情页「同城同类好店」：同一行业大类的其他官方店铺（带卡片推荐商品）。 */
+    @Query()
+    @Allow(Permission.Public)
+    async similarShops(
+        @Ctx() ctx: RequestContext,
+        @Args('limit') limit?: number,
+    ): Promise<ShopChannelEntry[]> {
+        return this.domainResolverService.listSimilarShops(ctx, limit);
     }
 
     /** 平台站内商品搜索：按商品名跨店模糊匹配（仅官方店铺），结果页与店铺结果并列展示。 */

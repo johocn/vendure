@@ -423,6 +423,83 @@ export class DomainResolverService {
         }));
     }
 
+    /** 店铺详情页「本店热销」缓存：按「语言:渠道 code」隔离，60s 过期（不同店铺互不复用） */
+    private readonly shopHotCache = new Map<
+        string,
+        { at: number; items: Array<Omit<ShopTopProduct, 'image'> & { imagePath: string | null }> }
+    >();
+
+    /**
+     * 店铺详情页「本店热销」：只取当前请求渠道（店铺）自己的商品，按近 30 天销量降序。
+     * 与平台「今日热销」同口径（销量 → 人工精选 → 上架顺序），但限定单店；
+     * 店铺暂无成交时由人工精选/上架顺序兜底，保证推荐位不空。
+     */
+    async listShopHotProducts(ctx: RequestContext, limit?: number | null): Promise<ShopTopProduct[]> {
+        const code = ctx.channel?.code;
+        if (!code) return [];
+        const languageCode = ctx.languageCode || 'zh_Hans';
+        const max = Math.max(1, Math.min(20, Math.floor(limit || 8)));
+        const key = `${languageCode}:${code}`;
+        const now = Date.now();
+        let cached = this.shopHotCache.get(key);
+        if (!cached || now - cached.at > DomainResolverService.TOP_PRODUCTS_TTL_MS) {
+            let items: Array<Omit<ShopTopProduct, 'image'> & { imagePath: string | null }> = [];
+            try {
+                const rows = await this.loadTopProducts(languageCode, [code], 'hot');
+                items = rows.slice(0, max).map(row => ({
+                    id: row.id,
+                    name: row.name,
+                    slug: row.slug,
+                    imagePath: row.image_path ?? null,
+                    price: Number(row.price),
+                    sales: Number(row.sales) || 0,
+                }));
+            } catch {
+                // 本店热销属于店铺首页增强模块，查询失败时返回空列表（页面自动隐藏该区块）
+                items = [];
+            }
+            cached = { at: now, items };
+            this.shopHotCache.set(key, cached);
+        }
+        const prefix = this.assetPrefixOf(ctx);
+        return cached.items.slice(0, max).map(p => ({
+            id: p.id,
+            name: p.name,
+            slug: p.slug,
+            image: p.imagePath
+                ? /^https?:\/\//.test(p.imagePath)
+                    ? p.imagePath
+                    : `${prefix}${p.imagePath}`
+                : null,
+            price: p.price,
+            sales: p.sales,
+        }));
+    }
+
+    /**
+     * 店铺详情页「同城同类好店」：与当前店铺同属一个行业大类的其他官方店铺。
+     * 排除当前店铺与默认渠道（平台自营测试数据）；复用店铺发现口径并补齐卡片推荐商品。
+     */
+    async listSimilarShops(ctx: RequestContext, limit?: number | null): Promise<ShopChannelEntry[]> {
+        const currentCode = ctx.channel?.code;
+        if (!currentCode) return [];
+        const entries = await this.listShopChannels(ctx);
+        const current = entries.find(e => e.code === currentCode);
+        if (!current) return [];
+        const max = Math.max(1, Math.min(10, Math.floor(limit || 6)));
+        const items = entries
+            .filter(
+                e =>
+                    e.code !== current.code &&
+                    e.code !== DEFAULT_CHANNEL_CODE &&
+                    e.isOfficial &&
+                    e.industryGroup === current.industryGroup,
+            )
+            .slice(0, max);
+        await this.attachTopProducts(ctx, items);
+        return items;
+    }
+
     /**
      * 平台站内商品搜索：按商品名跨店模糊匹配（仅官方店铺，不含默认渠道与餐饮外卖）。
      * 排序与今日热销一致（近 30 天销量 → 人工精选 → 上架顺序），同商品跨店只保留一条。
