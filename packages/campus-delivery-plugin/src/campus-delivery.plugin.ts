@@ -3068,11 +3068,13 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     clicks: Int!
                 }
 
-                """平台首页推荐商品曝光/点击统计（module = nearby / likes / hot）"""
+                """平台首页推荐商品曝光/点击/下单统计（module = nearby / likes / hot；revenue 单位分）"""
                 type CampusAdRecommendStat {
                     module: String!
                     impressions: Int!
                     clicks: Int!
+                    orders: Int!
+                    revenue: Int!
                 }
 
                 """平台首页 Banner / 频道卡投放统计（跨渠道聚合）"""
