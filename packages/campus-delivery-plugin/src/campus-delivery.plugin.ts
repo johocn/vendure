@@ -3085,6 +3085,13 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     clicks: Int!
                 }
 
+                """搜索词分析：搜索次数 / 无结果次数"""
+                type CampusAdSearchStat {
+                    keyword: String!
+                    count: Int!
+                    zeroCount: Int!
+                }
+
                 """平台首页 Banner / 频道卡 / 广告位投放统计（跨渠道聚合）"""
                 type CampusPlatformAdStats {
                     totalImpressions: Int!
@@ -3093,6 +3100,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     banners: [CampusAdBannerStat!]!
                     recommends: [CampusAdRecommendStat!]!
                     ads: [CampusAdItemStat!]!
+                    searches: [CampusAdSearchStat!]!
                 }
 
                 type CampusTrackEvent implements Node {

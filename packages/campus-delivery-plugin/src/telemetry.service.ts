@@ -40,6 +40,8 @@ export interface PlatformAdStats {
     recommends: Array<{ module: string; impressions: number; clicks: number; orders: number; revenue: number }>;
     /** 首页广告位投放：id 为投放维度，impressions 为曝光数（每次曝光上报一条） */
     ads: Array<{ id: string; title: string; impressions: number; clicks: number }>;
+    /** 搜索词分析：count 搜索次数，zeroCount 无结果次数（按搜索次数降序，限前 50） */
+    searches: Array<{ keyword: string; count: number; zeroCount: number }>;
 }
 
 const PLATFORM_AD_EVENTS = [
@@ -52,6 +54,7 @@ const PLATFORM_AD_EVENTS = [
     'platform_recommend_order',
     'platform_ad_impression',
     'platform_ad_click',
+    'platform_search',
 ];
 
 const TREND_DAYS = 7;
@@ -280,6 +283,8 @@ export class TelemetryService {
         const adImpressions = new Map<string, number>();
         const adClicks = new Map<string, number>();
         const adTitles = new Map<string, string>();
+        const searchCounts = new Map<string, number>();
+        const searchZeros = new Map<string, number>();
         for (const row of rows) {
             const props: any = row.props || {};
             if (row.eventName === 'platform_channel_impression') {
@@ -324,6 +329,17 @@ export class TelemetryService {
                     const title = String(props.title || '');
                     if (title) adTitles.set(id, title);
                 }
+            } else if (row.eventName === 'platform_search') {
+                // 搜索词分析：结果页每次搜索上报一条，shops/products 均为 0 记为无结果
+                const keyword = String(props.keyword || '').trim().slice(0, 40);
+                if (keyword) {
+                    searchCounts.set(keyword, (searchCounts.get(keyword) || 0) + 1);
+                    const shops = Math.max(0, Math.floor(Number(props.shops) || 0));
+                    const products = Math.max(0, Math.floor(Number(props.products) || 0));
+                    if (shops === 0 && products === 0) {
+                        searchZeros.set(keyword, (searchZeros.get(keyword) || 0) + 1);
+                    }
+                }
             }
         }
 
@@ -360,6 +376,10 @@ export class TelemetryService {
                     clicks: adClicks.get(id) || 0,
                 }))
                 .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions),
+            searches: [...searchCounts.entries()]
+                .map(([keyword, count]) => ({ keyword, count, zeroCount: searchZeros.get(keyword) || 0 }))
+                .sort((a, b) => b.count - a.count)
+                .slice(0, 50),
         };
     }
 
