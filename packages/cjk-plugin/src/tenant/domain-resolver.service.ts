@@ -423,6 +423,133 @@ export class DomainResolverService {
         }));
     }
 
+    /**
+     * 平台站内商品搜索：按商品名跨店模糊匹配（仅官方店铺，不含默认渠道与餐饮外卖）。
+     * 排序与今日热销一致（近 30 天销量 → 人工精选 → 上架顺序），同商品跨店只保留一条。
+     */
+    async searchProducts(
+        ctx: RequestContext,
+        keyword: string,
+        options: { group?: string | null; industry?: string | null; limit?: number | null } = {},
+    ): Promise<ShopHotProduct[]> {
+        const kw = (keyword || '').trim();
+        if (!kw) return [];
+        const entries = await this.listShopChannels(ctx);
+        const group = (options.group || 'all').toLowerCase();
+        const industry = (options.industry || '').toLowerCase();
+        // 与平台站内搜索口径一致：排除默认渠道与餐饮（餐饮统一走外卖子应用），再按大类/细类收窄
+        const shops = entries.filter(
+            e =>
+                e.code !== DEFAULT_CHANNEL_CODE &&
+                e.isOfficial &&
+                e.industryGroup !== 'food' &&
+                (group === 'all' || e.industryGroup === group) &&
+                (!industry || (e.industryType || '').toLowerCase() === industry),
+        );
+        if (!shops.length) return [];
+        const languageCode = ctx.languageCode || 'zh_Hans';
+        const nameByCode = new Map(shops.map(s => [s.code, s.name || s.code]));
+        const max = Math.max(1, Math.min(30, Math.floor(options.limit || 20)));
+        // LIKE 特殊字符转义：用户输入 % / _ 时按字面量匹配，避免全表命中
+        const pattern = `%${kw.replace(/[\\%_]/g, m => `\\${m}`)}%`;
+        let rows: Array<{
+            channelCode: string;
+            id: string;
+            name: string;
+            slug: string;
+            image_path: string | null;
+            price: number;
+            sales: number;
+        }> = [];
+        try {
+            rows = await this.connection.rawConnection.query(
+                `SELECT c.code AS "channelCode",
+                        p.id::text AS id,
+                        pt.name AS name,
+                        pt.slug AS slug,
+                        COALESCE(fa.preview, la.preview) AS image_path,
+                        pr.price AS price,
+                        COALESCE(s.qty, 0)::int AS sales
+                 FROM product p
+                 JOIN product_channels_channel pc ON pc."productId" = p.id
+                 JOIN channel c ON c.id = pc."channelId" AND c.code = ANY($2)
+                 LEFT JOIN LATERAL (
+                     SELECT t.name, t.slug
+                     FROM product_translation t
+                     WHERE t."baseId" = p.id
+                     ORDER BY (t."languageCode" = $1) DESC, t."languageCode" ASC
+                     LIMIT 1
+                 ) pt ON true
+                 LEFT JOIN asset fa ON fa.id = p."featuredAssetId"
+                 LEFT JOIN LATERAL (
+                     SELECT a.preview
+                     FROM product_asset paj
+                     JOIN asset a ON a.id = paj."assetId"
+                     WHERE paj."productId" = p.id
+                     ORDER BY paj."assetId"
+                     LIMIT 1
+                 ) la ON true
+                 LEFT JOIN LATERAL (
+                     SELECT MIN(pvp.price) AS price
+                     FROM product_variant v
+                     JOIN product_variant_price pvp ON pvp."variantId" = v.id AND pvp."channelId" = c.id
+                     WHERE v."productId" = p.id AND v.enabled = true AND v."deletedAt" IS NULL
+                 ) pr ON true
+                 LEFT JOIN (
+                     SELECT occ."channelId" AS channel_id,
+                            v2."productId" AS product_id,
+                            SUM(ol.quantity) AS qty
+                     FROM order_line ol
+                     JOIN "order" o ON o.id = ol."orderId"
+                     JOIN order_channels_channel occ ON occ."orderId" = o.id
+                     JOIN product_variant v2 ON v2.id = ol."productVariantId"
+                     WHERE o."orderPlacedAt" >= now() - interval '30 days'
+                       AND o.state NOT IN ('Cancelled', 'Modifying')
+                     GROUP BY occ."channelId", v2."productId"
+                 ) s ON s.channel_id = c.id AND s.product_id = p.id
+                 WHERE p."deletedAt" IS NULL
+                   AND p.enabled = true
+                   AND pr.price IS NOT NULL
+                   AND pr.price > 0
+                   AND pt.name IS NOT NULL
+                   AND pt.name ILIKE $3
+                 ORDER BY COALESCE(s.qty, 0) DESC,
+                          COALESCE(p."customFieldsHomerecommend", false) DESC,
+                          COALESCE(p."customFieldsHomerecommendsort", 0) DESC,
+                          c.code ASC,
+                          p.id ASC
+                 LIMIT $4`,
+                [languageCode, shops.map(s => s.code), pattern, max * 3],
+            );
+        } catch {
+            // 商品搜索属于增强能力，查询失败时返回空列表（店铺结果不受影响）
+            rows = [];
+        }
+        const prefix = this.assetPrefixOf(ctx);
+        const seen = new Set<string>();
+        const items: ShopHotProduct[] = [];
+        for (const row of rows) {
+            if (seen.has(row.id)) continue;
+            seen.add(row.id);
+            items.push({
+                id: row.id,
+                name: row.name,
+                slug: row.slug,
+                image: row.image_path
+                    ? /^https?:\/\//.test(row.image_path)
+                        ? row.image_path
+                        : `${prefix}${row.image_path}`
+                    : null,
+                price: Number(row.price),
+                sales: Number(row.sales) || 0,
+                shopCode: row.channelCode,
+                shopName: nameByCode.get(row.channelCode) || row.channelCode,
+            });
+            if (items.length >= max) break;
+        }
+        return items;
+    }
+
     /** 一条 SQL 取多个渠道的推荐商品候选（每店最多取 3 条在内存里截断） */
     private async loadTopProducts(
         languageCode: string,

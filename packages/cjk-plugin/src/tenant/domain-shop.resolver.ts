@@ -61,4 +61,17 @@ export class DomainShopResolver {
     ): Promise<ShopHotProduct[]> {
         return this.domainResolverService.listHotProducts(ctx, limit);
     }
+
+    /** 平台站内商品搜索：按商品名跨店模糊匹配（仅官方店铺），结果页与店铺结果并列展示。 */
+    @Query()
+    @Allow(Permission.Public)
+    async platformSearchProducts(
+        @Ctx() ctx: RequestContext,
+        @Args('keyword') keyword: string,
+        @Args('group') group?: string,
+        @Args('industry') industry?: string,
+        @Args('limit') limit?: number,
+    ): Promise<ShopHotProduct[]> {
+        return this.domainResolverService.searchProducts(ctx, keyword, { group, industry, limit });
+    }
 }
