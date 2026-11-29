@@ -1970,6 +1970,23 @@ export class MerchantAdminService {
         return { ok: true };
     }
 
+    /** 商户无法自送：R1 第一段改为邻达帮（自营）配送；出餐完成后才进入自营池等骑手接单 */
+    async requestOwned(ctx: RequestContext, orderId: ID) {
+        const order = await this.assertChannelOrderState(ctx, orderId, ['pending_merchant', 'accepted']);
+        const cf = order.customFields as any;
+        if (String(cf.fulfillmentRoute ?? '') !== 'R1') {
+            throw new UserInputError('仅 R1 接力单支持转邻达帮配送');
+        }
+        if (String(cf.deliveryPlan ?? '') === 'owned') return { ok: true };
+        const moved = await this.hall.transitionFrom(ctx, Number(order.id), ['pending_merchant', 'accepted'], {
+            deliveryPlan: 'owned',
+            campusCause: 'merchant_requested_owned',
+        });
+        if (!moved) throw new UserInputError('订单状态已变更，请刷新');
+        this.notify.user(ctx, order.id as any, 'deliveryFallback');
+        return { ok: true };
+    }
+
     /** 接单内核（手动/自动共用）：条件写防并发 + 用户通知 + 接单即出票；返回是否真正迁移成功 */
     async transitionToAccepted(ctx: RequestContext, orderId: ID, trigger: 'manual' | 'auto'): Promise<boolean> {
         const patch: Record<string, unknown> = { hallStatus: 'accepted' };
@@ -2153,8 +2170,8 @@ export class MerchantAdminService {
         // R1：第一段由商户或自营快递完成，之后才进校园接力大厅
         if (route === 'R1') {
             patch = plan === 'owned'
-                // 自营快递接单后送往交接点（cookingDone 即表示可以出发）
-                ? { hallStatus: 'owned_dispatched', assignedAt: new Date() }
+                // 邻达帮（自营）第一段：出餐完成才放单进自营池，骑手到店即可取餐、不等待
+                ? { hallStatus: 'owned_pool', hallEnteredAt: new Date(), assignedAt: null }
                 : { hallStatus: 'merchant_delivering', assignedAt: new Date() };
         } else if (plan === 'external_courier') {
             // R2 与 R3-外部：等运营中心推送外部快递（assignedAt 标记出餐时刻，未推送超时从此计时）
@@ -2229,16 +2246,16 @@ export class MerchantAdminService {
         return this.thirdParty.pickupOwned(ctx, orderId as any);
     }
 
-    /** R1：商户把餐送到校园交接点 → 传信者接力 */
-    async markHandoverArrived(ctx: RequestContext, orderId: ID) {
+    /** R1：商户把餐送到校园交接点 → 传信者接力（必须上传交接照片作为送达证据） */
+    async markHandoverArrived(ctx: RequestContext, orderId: ID, photos?: string[]) {
         await this.assertAnyChannelOrder(ctx, orderId);
-        return this.thirdParty.completeFirstLeg(ctx, orderId as any, 'merchant_handover');
+        return this.thirdParty.completeFirstLeg(ctx, orderId as any, 'merchant_handover', photos);
     }
 
     /** 自营快递送达（R1/R2 到交接点，R3 到学生） */
-    async markOwnedArrived(ctx: RequestContext, orderId: ID) {
+    async markOwnedArrived(ctx: RequestContext, orderId: ID, photos?: string[]) {
         await this.assertAnyChannelOrder(ctx, orderId);
-        return this.thirdParty.completeFirstLeg(ctx, orderId as any, 'owned_handover');
+        return this.thirdParty.completeFirstLeg(ctx, orderId as any, 'owned_handover', photos);
     }
 
     /** 营业开关：商家仅可切换本渠道 paused，其余配置仍归 CampusConfig 管理员 */
@@ -7173,6 +7190,7 @@ export class MerchantAdminService {
             + 'p."customFieldsWaimaicombo" AS "combo", '
             + 'p."customFieldsWaimaidailylimit" AS "dailyLimit", '
             + 'p."customFieldsWaimaiperuserlimit" AS "perUserLimit", '
+            + 'p."customFieldsCampusstoreid" AS "storeId", '
             + '(SELECT COUNT(*)::int FROM product_variant pv WHERE pv."productId" = p.id AND pv."deletedAt" IS NULL) AS "variantCount" '
             + 'FROM product p '
             + 'JOIN product_channels_channel pc ON pc."productId" = p.id AND pc."channelId" = $1 '
@@ -7208,6 +7226,7 @@ export class MerchantAdminService {
                 combo: r.combo == null ? null : String(r.combo),
                 dailyLimit: normalizeLimit(r.dailyLimit),
                 perUserLimit: normalizeLimit(r.perUserLimit),
+                storeId: r.storeId == null || String(r.storeId).trim() === '' ? null : String(r.storeId),
                 soldToday: soldMap.get(Number(r.productId)) ?? 0,
                 remaining: remainingOf(normalizeLimit(r.dailyLimit), soldMap.get(Number(r.productId)) ?? 0),
             })),

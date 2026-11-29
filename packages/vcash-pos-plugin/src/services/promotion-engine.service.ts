@@ -363,14 +363,20 @@ export class PromotionEngineService {
         // 行可能已被其他流程删除，忽略
       }
     }
-    await this.connection.getRepository(Order).update(order.id, {
-      customFields: {
-        ...((order as any).customFields ?? {}),
-        promotionId: null,
-        promotionType: null,
-        promotionDiscount: null,
-      },
-    } as any);
+    // 只写促销字段：整份 customFields 回写会覆盖其它插件并发写入的字段
+    await this.connection
+      .getRepository(Order)
+      .createQueryBuilder()
+      .update(Order)
+      .set({
+        customFields: {
+          promotionId: null,
+          promotionType: null,
+          promotionDiscount: null,
+        },
+      } as any)
+      .where('id = :id', { id: order.id })
+      .execute();
   }
 
   private async applyMember(ctx: RequestContext, order: Order): Promise<void> {
@@ -462,14 +468,19 @@ export class PromotionEngineService {
     order: Order,
     fields: { promotionId: number | null; promotionType: string | null; promotionDiscount: number | null },
   ): Promise<void> {
-    const existingCf = (order as any).customFields ?? {};
-    await this.connection.getRepository(Order).update(order.id, {
-      customFields: {
-        ...existingCf,
-        promotionId: fields.promotionId,
-        promotionType: fields.promotionType,
-        promotionDiscount: fields.promotionDiscount,
-      },
-    } as any);
+    // 只写促销字段：整份 customFields 回写会覆盖其它插件并发写入的字段
+    await this.connection
+      .getRepository(Order)
+      .createQueryBuilder()
+      .update(Order)
+      .set({
+        customFields: {
+          promotionId: fields.promotionId,
+          promotionType: fields.promotionType,
+          promotionDiscount: fields.promotionDiscount,
+        },
+      } as any)
+      .where('id = :id', { id: order.id })
+      .execute();
   }
 }

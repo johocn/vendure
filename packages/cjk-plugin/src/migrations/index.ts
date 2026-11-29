@@ -17,3 +17,4 @@ export { HotelBookingRescheduleColumnsMigration } from './migrate-hotel-booking-
 export { PaymentProfileMethodTableMigration } from './create-payment-profile-method-table';
 export { PickupStoreLinkSoftDeleteMigration } from './migrate-pickup-store-link-soft-delete';
 export { PickupPermissionsRoleGrantMigration } from './migrate-pickup-permissions-role-grant';
+export { ChannelEconColumnMigration } from './migrate-channel-econ-columns';

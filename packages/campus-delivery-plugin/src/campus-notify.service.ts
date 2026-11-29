@@ -111,10 +111,15 @@ export class CampusNotifyService {
                     await this.fallback(ctx, orderId, event, text);
                     return;
                 }
-                const order = await this.connection.getRepository(ctx, Order).findOne({
-                    where: { id: orderId as any },
-                    relations: ['customer', 'lines', 'lines.productVariant'],
-                });
+                // join 一次取回，避免多关系 findOne 触发 RelationIdLoader 并行查询同一 pg client
+                const order = await this.connection
+                    .getRepository(ctx, Order)
+                    .createQueryBuilder('o')
+                    .leftJoinAndSelect('o.customer', 'customer')
+                    .leftJoinAndSelect('o.lines', 'line')
+                    .leftJoinAndSelect('line.productVariant', 'variant')
+                    .where('o.id = :id', { id: orderId })
+                    .getOne();
                 const ssoId = (order?.customer?.customFields as any)?.ssoId as string | number | undefined;
                 if (!order || ssoId == null || ssoId === '') {
                     Logger.debug(

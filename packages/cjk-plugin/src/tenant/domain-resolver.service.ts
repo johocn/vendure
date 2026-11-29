@@ -73,6 +73,28 @@ export interface ShopChannelEntry {
     businessStatus: string | null;
     /** 起送/起售金额（暂无数据源 → null） */
     minPrice: number | null;
+    /** 渠道 ID（GraphQL channelId） */
+    channelId: number;
+    /** 月售（近 30 天订单数；餐饮优先 waimaiMonthlySales） */
+    monthlySales: number;
+    /** 预计送达（分钟） */
+    deliveryMinutes: number | null;
+    /** 基础配送费（分） */
+    deliveryFee: number | null;
+    /** 免配送门槛（分） */
+    freeShippingThreshold: number | null;
+    /** 优惠文案 */
+    promoText: string | null;
+    /** 优惠标签（最多 3 个） */
+    promoTags: string[];
+    /** 当前是否营业（按 Asia/Shanghai 与营业时间判断） */
+    openNow: boolean;
+    /** 配送半径（米；null=不限） */
+    serviceRadiusMeters: number | null;
+    /** 与请求定位的距离（米；未传定位为 null） */
+    distanceMeters: number | null;
+    /** 是否在配送范围内（未传定位或半径未配置为 null） */
+    serviceable: boolean | null;
     /** 平台首页店铺卡推荐商品（最多 3 个；无商品 → 空数组） */
     topProducts: ShopTopProduct[];
 }
@@ -219,10 +241,9 @@ export class DomainResolverService {
         return toShopChannelEntries(channels.items as any[], ctx.channelId);
     }
 
-    /** 平台首页「店铺发现」：按大类/细类/关键词筛选 + 服务端分页。
+    /** 平台首页「店铺发现」：按大类/细类/关键词/经济信息筛选 + 服务端分页。
      *  复用 listShopChannels 的可见性口径（停用渠道不返回、token 仅当前渠道）。
-     *  排序目前只有 recommend / official / name 三档真实可用；
-     *  rating / distance 因数据缺失会回退到 recommend，保证接口形状稳定。 */
+     *  传入 lat/lng 时计算距离与可达性；支持 recommend / name / distance / deliveryTime / rating 排序。 */
     async discoverShopChannels(
         ctx: RequestContext,
         filter: {
@@ -237,9 +258,32 @@ export class DomainResolverService {
             /** 价格区间下限/上限（元，闭区间）；未配置价格的店铺不参与该筛选 */
             priceMin?: number | null;
             priceMax?: number | null;
+            /** 用户定位（GCJ-02） */
+            lat?: number | null;
+            lng?: number | null;
+            /** 仅返回可配送店铺 */
+            onlyServiceable?: boolean | null;
+            /** 有免配送途径：deliveryFee=0 或 freeShippingThreshold>0 */
+            freeDelivery?: boolean | null;
+            /** 起送价上限（分） */
+            maxMinOrder?: number | null;
+            /** 预计送达上限（分钟） */
+            maxDeliveryMinutes?: number | null;
+            /** 存在优惠标签 */
+            hasPromo?: boolean | null;
         } = {},
     ): Promise<ShopDiscoveryResult> {
         const all = await this.listShopChannels(ctx);
+        const lat = typeof filter.lat === 'number' && Number.isFinite(filter.lat) ? filter.lat : null;
+        const lng = typeof filter.lng === 'number' && Number.isFinite(filter.lng) ? filter.lng : null;
+        if (lat != null && lng != null) {
+            for (const entry of all) {
+                if (!entry.geo) continue;
+                const d = Math.round(haversineMeters(lat, lng, entry.geo.lat, entry.geo.lng));
+                entry.distanceMeters = d;
+                entry.serviceable = entry.serviceRadiusMeters == null ? true : d <= entry.serviceRadiusMeters;
+            }
+        }
         const group = (filter.group || 'all').toLowerCase();
         const industry = (filter.industry || '').toLowerCase();
         const keyword = (filter.keyword || '').trim().toLowerCase();
@@ -272,14 +316,32 @@ export class DomainResolverService {
             if (priceMax != null && !(typeof entry.minPrice === 'number' && entry.minPrice <= priceMax)) {
                 return false;
             }
+            if (filter.onlyServiceable && entry.serviceable === false) return false;
+            if (filter.freeDelivery) {
+                const free = entry.deliveryFee === 0 || (entry.freeShippingThreshold ?? 0) > 0;
+                if (!free) return false;
+            }
+            if (filter.maxMinOrder != null) {
+                if (!(typeof entry.minPrice === 'number' && entry.minPrice * 100 <= filter.maxMinOrder)) return false;
+            }
+            if (filter.maxDeliveryMinutes != null) {
+                if (!(typeof entry.deliveryMinutes === 'number' && entry.deliveryMinutes <= filter.maxDeliveryMinutes)) return false;
+            }
+            if (filter.hasPromo && entry.promoTags.length === 0) return false;
             return true;
         });
 
         const sort = (filter.sort || 'recommend').toLowerCase();
         if (sort === 'name') {
             items = [...items].sort((a, b) => (a.name || a.code).localeCompare(b.name || b.code));
+        } else if (sort === 'distance' && lat != null) {
+            items = [...items].sort((a, b) => (a.distanceMeters ?? Infinity) - (b.distanceMeters ?? Infinity));
+        } else if (sort === 'deliveryTime') {
+            items = [...items].sort((a, b) => (a.deliveryMinutes ?? Infinity) - (b.deliveryMinutes ?? Infinity));
+        } else if (sort === 'rating') {
+            items = [...items].sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
         } else {
-            // recommend / official / rating / distance：官方优先，其余保持 code 升序（listShopChannels 已排序）
+            // recommend / official：官方优先，其余保持 code 升序（listShopChannels 已排序）
             items = [...items].sort((a, b) => {
                 if (a.isOfficial !== b.isOfficial) return a.isOfficial ? -1 : 1;
                 return a.code.localeCompare(b.code);
@@ -717,6 +779,48 @@ export class DomainResolverService {
     }
 }
 
+/** 两点球面距离（米），Haversine */
+export function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+    const R = 6371000;
+    const rad = (v: number) => (v * Math.PI) / 180;
+    const dLat = rad(lat2 - lat1);
+    const dLng = rad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2
+        + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+/** 按 Asia/Shanghai 判断营业时间；支持跨天（22:00-02:00）；未配置/格式不识别视为营业 */
+export function isOpenNow(hours: string | null, now = new Date()): boolean {
+    if (!hours) return true;
+    const m = /^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/.exec(hours.trim());
+    if (!m) return true;
+    const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(now);
+    const hh = Number(parts.find(p => p.type === 'hour')?.value ?? 0);
+    const mm = Number(parts.find(p => p.type === 'minute')?.value ?? 0);
+    const cur = hh * 60 + mm;
+    const start = Number(m[1]) * 60 + Number(m[2]);
+    const end = Number(m[3]) * 60 + Number(m[4]);
+    return start <= end ? cur >= start && cur <= end : cur >= start || cur <= end;
+}
+
+function buildPromoTags(cf: any): string[] {
+    const tags: string[] = [];
+    if (typeof cf.waimaiPromoText === 'string' && cf.waimaiPromoText.trim()) {
+        tags.push(cf.waimaiPromoText.trim());
+    }
+    if (cf.deliveryFee === 0) tags.push('免配送费');
+    if (typeof cf.freeShippingThreshold === 'number' && cf.freeShippingThreshold > 0) {
+        tags.push(`满${Math.floor(cf.freeShippingThreshold / 100)}元免配送`);
+    }
+    if (typeof cf.firstBuyDiscount === 'number' && cf.firstBuyDiscount > 0) {
+        tags.push('新客立减');
+    }
+    return Array.from(new Set(tags)).slice(0, 3);
+}
+
 /**
  * Channel -> 公开店铺条目的纯函数映射（便于单测）。
  *
@@ -759,6 +863,17 @@ export function toShopChannelEntries(
                         : typeof cf.minPrice === 'number'
                           ? cf.minPrice
                           : null,
+                channelId: Number(channel.id),
+                monthlySales: Number(cf.monthlySales ?? cf.waimaiMonthlySales ?? 0),
+                deliveryMinutes: typeof cf.deliveryMinutes === 'number' ? cf.deliveryMinutes : null,
+                deliveryFee: typeof cf.deliveryFee === 'number' ? cf.deliveryFee : null,
+                freeShippingThreshold: typeof cf.freeShippingThreshold === 'number' ? cf.freeShippingThreshold : null,
+                promoText: typeof cf.waimaiPromoText === 'string' && cf.waimaiPromoText ? cf.waimaiPromoText : null,
+                promoTags: buildPromoTags(cf),
+                openNow: isOpenNow(cf.waimaiBusinessHours ?? cf.businessHours ?? null),
+                serviceRadiusMeters: typeof cf.serviceRadiusMeters === 'number' ? cf.serviceRadiusMeters : null,
+                distanceMeters: null,
+                serviceable: null,
                 // 推荐商品由 discoverShopChannels 分页后批量补齐，其余场景保持空数组
                 topProducts: [],
             };

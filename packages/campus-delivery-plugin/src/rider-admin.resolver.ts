@@ -48,6 +48,17 @@ export class RiderAdminResolver {
         return this.riderService.setFeishuBinding(ctx, Number(customerId), openId, appId);
     }
 
+    /** 驻点骑手标签（P2-4）：point 为空即清除 */
+    @Mutation()
+    @Allow(CampusPermissions.CampusAuditRider as any)
+    async campusSetRiderStation(
+        @Ctx() ctx: RequestContext,
+        @Args('customerId') customerId: ID,
+        @Args('point', { nullable: true }) point?: string,
+    ) {
+        return this.riderService.setStationPoint(ctx, Number(customerId), point);
+    }
+
     /** P2-5 骑手合规：登记/更新健康证、保险、背调，返回最新合规判定 */
     @Mutation()
     @Allow(CampusPermissions.CampusAuditRider as any)

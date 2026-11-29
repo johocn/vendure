@@ -22,7 +22,7 @@ import { dutyAssigneeAt, DutyEntry } from './after-sales-duty';
 
 const loggerCtx = 'CampusSupport';
 
-export const TICKET_CATEGORIES = ['order', 'delivery', 'refund', 'invoice', 'other'];
+export const TICKET_CATEGORIES = ['order', 'delivery', 'refund', 'invoice', 'handover', 'other'];
 export const TICKET_STATUSES = ['open', 'replied', 'closed'];
 /** 工单来源：顾客提交 / 外部运单异常自动建单 */
 export const TICKET_SOURCES = ['customer', 'third_party_exception', 'refund_retry_exhausted'];

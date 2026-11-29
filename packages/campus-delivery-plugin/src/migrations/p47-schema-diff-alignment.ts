@@ -610,6 +610,15 @@ export class P47SchemaDiffAlignmentMigration implements OnApplicationBootstrap {
         let constraints = 0;
         try {
             for (const statement of p47CreateIndexSql) {
+                // 目标表不存在时跳过：对应插件未启用（如 wechat_support_ticket），
+                // 避免单条索引失败中断后续全部对齐步骤
+                const targetTable = /ON "([^"]+)"/.exec(statement)?.[1];
+                if (targetTable) {
+                    const tableCheck = await qr.query(`SELECT to_regclass($1) AS reg`, [`public."${targetTable}"`]);
+                    if (!tableCheck[0]?.reg) {
+                        continue;
+                    }
+                }
                 const before = await qr.query(
                     `SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = $1`,
                     [/"([^"]+)"/.exec(statement)?.[1]],

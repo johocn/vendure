@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { Channel, RequestContext, TransactionalConnection, UserInputError } from '@vendure/core';
 import { CampusFulfillmentConfig, STORE_NOTICE_MAX_LENGTH } from './campus-fulfillment-config.entity';
+import { CampusMerchantStore } from './campus-merchant-store.entity';
 import { CampusRoute, isRouteDeliverable, normalizeRouteFirstLeg, ROUTE_FIRST_LEG_OPTIONS } from './route-matrix';
 import { isWithinBusinessHours } from './business-hours';
 import { normalizePackingFeeMode, PACKING_FEE_MODES } from './packing-fee';
 import { normalizeDeliveryFeeTiers } from './delivery-fee-tiers';
+import { normalizeRiderIncentive } from './rider-incentive';
 import { SEARCH_ASSIST_PROVIDER_NAMES } from './search-assist';
 import { normalizeLimit, queryDailySold, remainingOf } from './daily-limit';
 import { closedToday, safeClosureDates } from './closure-calendar';
@@ -24,6 +26,9 @@ export interface WaimaiStore {
     minOrderAmount: number | null;
     deliveryFee: number | null;
     storeAddress: string | null;
+    /** 档口/门店取货点经纬度（C 端按距离排序；未配置为 null） */
+    storeLat: number | null;
+    storeLng: number | null;
     storePhone: string | null;
     storeNotice: string | null;
     businessHours: string | null;
@@ -69,10 +74,24 @@ export interface CampusStoreTrust {
     timeText: string | null;
 }
 
+export interface CampusMerchantStoreView {
+    id: number;
+    channelId: number;
+    name: string;
+    address: string | null;
+    phone: string | null;
+    lat: number;
+    lng: number;
+    isDefault: boolean;
+    enabled: boolean;
+}
+
 export interface CampusStoreConfigWithChannel {
     channelId: number;
     channelName: string;
     channelToken: string;
+    /** 商户取货店铺坐标（多商户，p48）：空数组=尚未建店，订单回退渠道兜底坐标 */
+    stores: CampusMerchantStoreView[];
     routesEnabled: string[];
     deliveryMinutes: number | null;
     minOrderAmount: number | null;
@@ -85,6 +104,8 @@ export interface CampusStoreConfigWithChannel {
     freeShippingThreshold: number | null;
     /** 配送费阶梯（P3-4）JSON 字符串：[{minAmount:分, fee:分}]，null=不启用 */
     deliveryFeeTiers: string | null;
+    /** 骑手动态激励（P3-1）JSON 字符串，null=关闭 */
+    riderIncentive: string | null;
     notifyTemplateAccepted: string | null;
     notifyTemplateRiderAssigned: string | null;
     notifyTemplateCookingDone: string | null;
@@ -367,12 +388,28 @@ export class WaimaiStoreService {
         const configs = await this.connection.getRepository(ctx, CampusFulfillmentConfig).find();
         const byChannel = new Map(configs.map(c => [Number(c.channelId), c]));
         const channels = await this.connection.getRepository(ctx, Channel).find();
+        // 多商户（p48）：C 端店铺卡片按「默认店铺」展示取货点/距离，无店铺时回退渠道兜底坐标
+        let merchantStores: CampusMerchantStore[] = [];
+        try {
+            merchantStores = await this.connection.getRepository(ctx, CampusMerchantStore).find({
+                where: { enabled: true as any },
+                order: { isDefault: 'DESC', id: 'ASC' },
+            });
+        } catch {
+            // 店铺坐标表未就绪时不阻断 C 端店铺列表
+        }
+        const defaultStoreByChannel = new Map<number, CampusMerchantStore>();
+        for (const s of merchantStores) {
+            const key = Number(s.channelId);
+            if (!defaultStoreByChannel.has(key)) defaultStoreByChannel.set(key, s);
+        }
         const stores: WaimaiStore[] = [];
         const now = Date.now();
         for (const ch of channels) {
             const cfg = byChannel.get(Number(ch.id));
             if (!cfg) continue;
             if (ch.code === '__default_channel__') continue;   // 默认渠道是平台会话渠道，不是店铺（防脏配置污染 C 端列表/骑手大厅）
+            const pickup = defaultStoreByChannel.get(Number(ch.id));
             const cf = (ch.customFields ?? {}) as any;
             const displayName = channelShopDisplayName(cf, ch.code);
             // 外卖准入：仅餐饮行业租户展示（设计文档 2026-10-09 §4.2；存量由 BackfillWaimaiIndustryMigration 刷数）。
@@ -396,8 +433,10 @@ export class WaimaiStoreService {
                 deliveryMinutes: cfg.deliveryMinutes ?? null,
                 minOrderAmount: cfg.minOrderAmount ?? null,
                 deliveryFee: cfg.deliveryFee ?? null,
-                storeAddress: cfg.storeAddress ?? null,
-                storePhone: cfg.storePhone ?? null,
+                storeAddress: pickup?.address ?? cfg.storeAddress ?? null,
+                storeLat: pickup?.lat != null ? Number(pickup.lat) : (cfg.storeLat ?? null),
+                storeLng: pickup?.lng != null ? Number(pickup.lng) : (cfg.storeLng ?? null),
+                storePhone: pickup?.phone ?? cfg.storePhone ?? null,
                 storeNotice: cfg.storeNotice ?? null,
                 businessHours: cf.waimaiBusinessHours ?? null,
                 // 营业状态（服务端按校园时区判定，与 C 端展示/下单闸门同口径）
@@ -477,13 +516,55 @@ export class WaimaiStoreService {
         const configs = await this.connection.getRepository(ctx, CampusFulfillmentConfig).find();
         const byChannel = new Map(configs.map(c => [Number(c.channelId), c]));
         const channels = await this.connection.getRepository(ctx, Channel).find();
+        const storeMap = await this.loadStoreViews(ctx);
         const out: CampusStoreConfigWithChannel[] = [];
         for (const ch of channels) {
             if (ch.code === '__default_channel__') continue;
             const cfg = byChannel.get(Number(ch.id));
-            out.push(this.toConfigView(Number(ch.id), channelShopDisplayName((ch.customFields ?? {}) as any, ch.code), ch.token, cfg));
+            out.push(this.toConfigView(
+                Number(ch.id),
+                channelShopDisplayName((ch.customFields ?? {}) as any, ch.code),
+                ch.token,
+                cfg,
+                storeMap.get(Number(ch.id)) ?? [],
+            ));
         }
         return out;
+    }
+
+    /** 商户店铺坐标视图（多商户，p48）：按渠道分组；channelId 为空时一次取全量 */
+    private async loadStoreViews(
+        ctx: RequestContext,
+        channelId?: number,
+    ): Promise<Map<number, CampusMerchantStoreView[]>> {
+        const map = new Map<number, CampusMerchantStoreView[]>();
+        let rows: CampusMerchantStore[] = [];
+        try {
+            rows = await this.connection.getRepository(ctx, CampusMerchantStore).find({
+                where: channelId != null ? { channelId: channelId as any } : {},
+                order: { isDefault: 'DESC', id: 'ASC' },
+            });
+        } catch {
+            // 店铺坐标表未就绪时保持配置页可用，订单侧仍回退渠道兜底坐标
+            return map;
+        }
+        for (const r of rows) {
+            const key = Number(r.channelId);
+            const list = map.get(key) ?? [];
+            list.push({
+                id: Number(r.id),
+                channelId: key,
+                name: r.name,
+                address: r.address ?? null,
+                phone: r.phone ?? null,
+                lat: Number(r.lat),
+                lng: Number(r.lng),
+                isDefault: !!r.isDefault,
+                enabled: !!r.enabled,
+            });
+            map.set(key, list);
+        }
+        return map;
     }
 
     /** admin：按 channelId upsert（幂等），routesEnabled 白名单 R1-R5，负数金额拒绝 */
@@ -503,6 +584,8 @@ export class WaimaiStoreService {
             freeShippingThreshold?: number | null;
             /** 配送费阶梯：JSON 字符串（[{minAmount:分, fee:分}]）或数组；null/空=不启用 */
             deliveryFeeTiers?: Array<{ minAmount: number; fee: number }> | string | null;
+            /** 骑手动态激励（P3-1）：JSON 字符串；null/空=关闭 */
+            riderIncentive?: string | null;
             notifyTemplateAccepted?: string | null;
             notifyTemplateRiderAssigned?: string | null;
             notifyTemplateCookingDone?: string | null;
@@ -690,6 +773,14 @@ export class WaimaiStoreService {
         }
         for (const key of NOTIFY_TEMPLATE_FIELDS) {
             if (input[key] !== undefined) (cfg as any)[key] = input[key] ?? null;
+        }
+        // 骑手动态激励（P3-1）：未传保留；null/空串关闭；结构非法直接拒绝
+        if (input.riderIncentive !== undefined) {
+            try {
+                cfg.riderIncentive = normalizeRiderIncentive(input.riderIncentive) as any;
+            } catch (e: any) {
+                throw new UserInputError(e?.message || '骑手激励配置不合法');
+            }
         }
         if (input.h5BaseUrl !== undefined) cfg.h5BaseUrl = input.h5BaseUrl ?? null;
         /** 空串归一为 null（未配置即 C 端/小票不渲染）；undefined=保留原值 */
@@ -915,7 +1006,14 @@ export class WaimaiStoreService {
             // R4：同步幂等 upsert 本渠道门店自提点（名称=店铺名，地址=storeAddress），核销走 pickup_redemption 零新表
             await this.upsertStorePickupLocation(Number(channelId), ch.code, address, (input.storePhone ?? '').trim() || null);
         }
-        return this.toConfigView(channelId, channelShopDisplayName((ch.customFields ?? {}) as any, ch.code), ch.token, cfg);
+        const storeMap = await this.loadStoreViews(ctx, channelId);
+        return this.toConfigView(
+            channelId,
+            channelShopDisplayName((ch.customFields ?? {}) as any, ch.code),
+            ch.token,
+            cfg,
+            storeMap.get(Number(channelId)) ?? [],
+        );
     }
 
     /** 经 rawConnection 按实体名取 repo（避免对 cjk-plugin 的构建期依赖；PickupLocation 由 cjk-plugin 注册于同一进程）。
@@ -950,12 +1048,14 @@ export class WaimaiStoreService {
         channelName: string,
         channelToken: string,
         cfg: CampusFulfillmentConfig | undefined,
+        stores: CampusMerchantStoreView[] = [],
     ): CampusStoreConfigWithChannel {
         const privacyStatus = privacyProviderStatus(cfg);
         return {
             channelId,
             channelName,
             channelToken,
+            stores,
             routesEnabled: cfg?.routesEnabled ?? [],
             deliveryMinutes: cfg?.deliveryMinutes ?? null,
             minOrderAmount: cfg?.minOrderAmount ?? null,
@@ -967,6 +1067,7 @@ export class WaimaiStoreService {
             thirdPartyBaseFee: cfg?.thirdPartyBaseFee ?? null,
             freeShippingThreshold: cfg?.freeShippingThreshold ?? null,
             deliveryFeeTiers: cfg?.deliveryFeeTiers ? JSON.stringify(cfg.deliveryFeeTiers) : null,
+            riderIncentive: cfg?.riderIncentive ? JSON.stringify(cfg.riderIncentive) : null,
             notifyTemplateAccepted: cfg?.notifyTemplateAccepted ?? null,
             notifyTemplateRiderAssigned: cfg?.notifyTemplateRiderAssigned ?? null,
             notifyTemplateCookingDone: cfg?.notifyTemplateCookingDone ?? null,

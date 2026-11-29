@@ -2,7 +2,7 @@ import { UserInputError } from '@vendure/core';
 import { describe, expect, it, vi } from 'vitest';
 import { WaimaiStoreService } from './waimai-store.service';
 
-function makeEnv(opts: { channels?: any[]; configs?: any[] } = {}) {
+function makeEnv(opts: { channels?: any[]; configs?: any[]; stores?: any[] } = {}) {
     const repoByEntity: Record<string, any> = {
         CampusFulfillmentConfig: {
             find: vi.fn().mockResolvedValue(opts.configs ?? []),
@@ -12,6 +12,10 @@ function makeEnv(opts: { channels?: any[]; configs?: any[] } = {}) {
         Channel: {
             find: vi.fn().mockResolvedValue(opts.channels ?? []),
             findOne: vi.fn(),
+        },
+        // 多商户（p48）：默认无店铺，走渠道兜底坐标；需要时由用例传入 stores
+        CampusMerchantStore: {
+            find: vi.fn().mockResolvedValue(opts.stores ?? []),
         },
     };
     const conn = { getRepository: vi.fn((_ctx: any, ent: any) => repoByEntity[ent.name ?? String(ent)]) } as any;
@@ -45,6 +49,7 @@ describe('WaimaiStoreService.listStores', () => {
             r1Available: false,
             deliveryMinutes: 35, minOrderAmount: 1500, deliveryFee: 200,
             storeAddress: '东门 1 号楼', storePhone: '13800000000', storeNotice: '周末出餐慢',
+            storeLat: null, storeLng: null,
             businessHours: null,
             openNow: true,
             closedToday: false, closureNote: null,
@@ -190,7 +195,9 @@ describe('WaimaiStoreService.listStoreConfigs', () => {
         const list = await env.svc.listStoreConfigs({} as any);
         expect(list).toHaveLength(2);
         const baseView = {
+            stores: [],
             deliveryFeeTiers: null,
+            riderIncentive: null,
             printMode: 'off', printProvider: 'local', printAccount: null,
             printDeviceSn: null, printDeviceKey: null, printCopies: 1,
             timeoutCompensationEnabled: true, timeoutCompensationWindowHours: 24,
@@ -313,6 +320,7 @@ describe('WaimaiStoreService.updateStoreConfig', () => {
         const out = await env.svc.updateStoreConfig({} as any, 2, { routesEnabled: ['R2'], handoverPoints: [{ route: 'R2', name: '菜鸟驿站', lat: 30.2, lng: 120.25 }], storeNotice: '公告' });
         expect(out).toEqual({
             channelId: 2, channelName: '一食堂麻辣香锅', channelToken: 'canteen',
+            stores: [],
             routesEnabled: ['R2'],
             deliveryMinutes: null, minOrderAmount: null, deliveryFee: null,
             storeAddress: null, storePhone: null, storeNotice: '公告',
@@ -320,6 +328,7 @@ describe('WaimaiStoreService.updateStoreConfig', () => {
             thirdPartyBaseFee: null,
             freeShippingThreshold: null,
             deliveryFeeTiers: null,
+            riderIncentive: null,
             notifyTemplateAccepted: null, notifyTemplateRiderAssigned: null,
             notifyTemplateCookingDone: null, notifyTemplateDelivered: null,
             notifyTemplateExceptionHandled: null,

@@ -260,6 +260,15 @@ describe('SupportService 工单与售后打通', () => {
         expect(ticket.afterSalesRequestId).toBeNull();
     });
 
+    it('P1-6 交接丢餐/错拿工单（handover）可建单，非法类型拒绝', async () => {
+        const { svc, repos } = make();
+        const ticket = await svc.createTicket(ctx, { category: 'handover', content: '交接点丢餐', orderCode: 'B404' });
+        expect(ticket).toMatchObject({ category: 'handover' });
+        expect(repos.CampusSupportTicket.save.mock.calls[0][0]).toMatchObject({ category: 'handover' });
+        await expect(svc.createTicket(ctx, { category: 'hack' as any, content: '未知类型' }))
+            .rejects.toThrow('工单类型不合法');
+    });
+
     it('客服回复同步写入售后协商留言（同一结论两边可见）', async () => {
         const addMessage = vi.fn().mockResolvedValue({});
         const { svc, repos, moduleRef } = make({ afterSalesSvc: { addMessage } });

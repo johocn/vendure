@@ -12,7 +12,7 @@ function make(userIsSuper: boolean, channelId = 1) {
     };
     const profileEnsure = { ensureDefaultShippingProfile: vi.fn().mockResolvedValue({}) };
     const svc = new CampusConfigAdminResolver(
-        {} as any, {} as any, stores as any, profileEnsure as any, {} as any,
+        {} as any, {} as any, stores as any, profileEnsure as any, {} as any, {} as any,
     );
     const ctx = { channelId, userHasPermissions: vi.fn().mockReturnValue(userIsSuper) } as any;
     return { svc, ctx, stores, profileEnsure };

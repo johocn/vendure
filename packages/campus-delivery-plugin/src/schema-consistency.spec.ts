@@ -11,7 +11,7 @@
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join, resolve } from 'path';
 
-import { DocumentNode, parse } from 'graphql';
+import { DocumentNode, parse, print } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
 import { CampusDeliveryPlugin } from './campus-delivery.plugin';
@@ -152,5 +152,15 @@ describe('campus-delivery schema 自洽性', () => {
         );
         const missing = findUndefinedTypes(buggyDoc, collectBaseTypeNames(schemaRoot, 'shop-api'));
         expect(missing).toContain('CampusProductDailyStock');
+    });
+
+    // P1 交付面静态回归：批量取货 mutation / 格口号 / 动态 ETA 阶段 / 取货照片入参
+    it('P1 交付字段与变更已登记到 shop-api', () => {
+        const shopDoc = print(getPluginSchemaDoc('shop'));
+        expect(shopDoc).toContain('campusBatchStartTasks(orders: [CampusBatchStartInput!]!)');
+        expect(shopDoc).toContain('input CampusBatchStartInput');
+        expect(shopDoc).toContain('handoverSlot: String');
+        expect(shopDoc).toContain('relayStage: String');
+        expect(shopDoc).toContain('campusStartTask(orderId: ID!, code: String, photos: [String!]): Order!');
     });
 });

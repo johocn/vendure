@@ -38,6 +38,8 @@ export const campusCustomFields: CustomFields = {
         { name: 'exceptionHandledBy', type: 'string', nullable: true }, // 处置人（admin userId）
         { name: 'exceptionReportedAt', type: 'datetime', nullable: true }, // 骑手上报异常时间（调度超时升级基准）
         { name: 'routeGroupId', type: 'string', nullable: true }, // 多单顺路路线组（plan 3.3）：同楼栋+同时段打包，整组抢单
+        { name: 'pickupSeq', type: 'int', nullable: true }, // 多单路线取货序号（1 起，路线规划后回写，用于任务列表排序）
+        { name: 'dropoffSeq', type: 'int', nullable: true }, // 多单路线送达序号（1 起，同上）
         { name: 'invoiceApplied', type: 'boolean', nullable: true, defaultValue: false }, // 开票申请幂等闸（个人中心 spec §4）
         { name: 'invoiceInfo', type: 'string', nullable: true }, // 开票申请快照 JSON：{titleName,titleType,taxNo,email,appliedAt}
         { name: 'waimaiPrintedAt', type: 'datetime', nullable: true }, // 商家小票最近打印时间（防重打 + 补打依据）
@@ -59,11 +61,35 @@ export const campusCustomFields: CustomFields = {
         { name: 'handoverPointLng', type: 'float', nullable: true },
         { name: 'thirdPartyDispatchAt', type: 'datetime', nullable: true }, // 推送外部快递时间
         { name: 'thirdPartySyncAt', type: 'datetime', nullable: true }, // 最近一次轮询对账外部运单时间（限频）
+        // 外部快递 ETA（P3-2）：下单/回调返回的预计时长与时刻，R1/R2 同步刷新第一段 ETA（leg1EtaAt）
+        { name: 'thirdPartyEtaMinutes', type: 'int', nullable: true },
+        { name: 'thirdPartyEtaAt', type: 'datetime', nullable: true },
         // R7 外部异常转工单：工单关闭后回写，调度据此不再重复告警
         { name: 'exceptionResolvedAt', type: 'datetime', nullable: true },
         // 交接码（两段接力防丢餐扯皮）：第一段送达交接点时生成 4 位码，第二段骑手取货时校验
         { name: 'handoverCode', type: 'string', nullable: true },
         { name: 'handoverCodeAt', type: 'datetime', nullable: true },
+        // R1 接力升级 P0：第一段 ETA → 第二段预约 → 货到即派
+        { name: 'leg1EtaAt', type: 'datetime', nullable: true }, // 第一段预计到达校园交接点时间（可被看板/预约重算）
+        { name: 'leg1EtaSource', type: 'string', nullable: true }, // distance / slot / external / fallback（ETA 口径留痕）
+        { name: 'leg1DueAt', type: 'datetime', nullable: true }, // 第一段应在此时刻前到交接点（第二段预算内）
+        { name: 'leg2DueAt', type: 'datetime', nullable: true }, // 第二段应在此刻前送达（=承诺送达时间）
+        // 接力预约（P0-2）：订单保持 open 前状态，但对该骑手独占；过期自动释放
+        { name: 'relayReservedRiderId', type: 'string', nullable: true },
+        { name: 'relayReservedAt', type: 'datetime', nullable: true },
+        { name: 'relayReserveExpireAt', type: 'datetime', nullable: true },
+        { name: 'relayAcceptedAt', type: 'datetime', nullable: true }, // 预约骑手货到后实际接手时间（兑现率口径）
+        { name: 'relayStaleLevel', type: 'int', nullable: true, defaultValue: 0 }, // 交接点滞留升级档位 0/1/2/3
+        // 分段计时（P0-6）：责任归因，先记录不自动赔付
+        { name: 'handoverWaitSec', type: 'int', nullable: true }, // 货到交接点 → 第二段取货耗时（秒）
+        { name: 'leg1LateReason', type: 'string', nullable: true }, // leg1_late / handover_wait / leg2_late
+        // 交接格口（P1）：先占位，P1 由交接点配置分配
+        { name: 'handoverSlot', type: 'string', nullable: true },
+        // 取货取证（P1-6）：第二段取货拍照存证（可选；滞留升级/已报异常的争议单强制）
+        { name: 'pickupPhotos', type: 'string', list: true, nullable: true },
+        { name: 'pickupPhotoAt', type: 'datetime', nullable: true },
+        // 交接取证（R1/R3）：第一段（商家/自营）送达校园交接点或直送学生时拍照存证（必填，1-6 张）
+        { name: 'handoverPhotos', type: 'string', list: true, nullable: true },
         // 超时赔付：支付时固化承诺送达时间，送达超时后自动发定向券（幂等闸 + 归因留痕）
         { name: 'promisedAt', type: 'datetime', nullable: true },
         { name: 'promiseSource', type: 'string', nullable: true }, // slot / store_minutes
@@ -71,6 +97,14 @@ export const campusCustomFields: CustomFields = {
         { name: 'timeoutCompensationCouponId', type: 'string', nullable: true },
         { name: 'timeoutLateMinutes', type: 'int', nullable: true },
         { name: 'timeoutAttribution', type: 'string', nullable: true }, // merchant / rider / platform
+        // 取货店铺快照（多商户，p48）：进入支付前按「商品归属店铺 → 渠道默认店铺 → 渠道兜底坐标」解析并固化；
+        // 骑手导航/客服/对账读快照，运营后续改店铺坐标不影响在途单。
+        { name: 'storeId', type: 'string', nullable: true },
+        { name: 'storeName', type: 'string', nullable: true },
+        { name: 'storeAddress', type: 'string', nullable: true },
+        { name: 'storePhone', type: 'string', nullable: true },
+        { name: 'storeLat', type: 'float', nullable: true },
+        { name: 'storeLng', type: 'float', nullable: true },
     ],
     Channel: [
         { name: 'waimaiTags', type: 'string', nullable: true }, // '米饭快餐,夜宵' 逗号分隔
@@ -117,6 +151,8 @@ export const campusCustomFields: CustomFields = {
         // 每日限量 / 每人限购（§68）：null 或 0 = 不限；额度按 UTC+8 当日已支付订单实时统计
         { name: 'waimaiDailyLimit', type: 'int', nullable: true },
         { name: 'waimaiPerUserLimit', type: 'int', nullable: true },
+        // 取货店铺归属（多商户，p48）：指向 campus_merchant_store.id，空=跟随渠道默认店铺
+        { name: 'campusStoreId', type: 'string', nullable: true },
     ],
     OrderLine: [
         // 加料选择快照（P1-2）：JSON 字符串 AddonSelection[]，仅存 {g,n} 引用，金额结算时按商品配置服务端计价
@@ -143,6 +179,8 @@ export const campusCustomFields: CustomFields = {
         { name: 'riderFeishuOpenId', type: 'string', nullable: true },
         { name: 'riderFeishuAppId', type: 'string', nullable: true },
         { name: 'riderFeishuBoundAt', type: 'datetime', nullable: true },
+        // P2-4 驻点排班：驻点标签（交接点名称），用于排班缺口统计与调度驻点匹配；空=机动骑手
+        { name: 'riderStationPoint', type: 'string', nullable: true },
         { name: 'avatarUrl', type: 'string', nullable: true }, // 头像 URL（uploadCustomerAsset 产物）
         { name: 'invoiceTitles', type: 'string', nullable: true }, // 发票抬头列表 JSON（≤5 条，spec §3.2）
         // P3-1 口味偏好云端同步：JSON {spicy, avoid[], allergens[], tableware}，与 C 端 utils/taste-profile.ts 同结构

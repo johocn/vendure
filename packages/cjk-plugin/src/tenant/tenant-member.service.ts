@@ -563,7 +563,7 @@ export class TenantMemberService {
     async updateChannel(
         ctx: RequestContext,
         channelId: ID,
-        input: { name?: string; tenantNo?: number; isOfficial?: boolean; domain?: string; industryType?: string; storefrontMode?: string; storefrontHomeLayout?: string; couponFloorGroups?: string; rating?: number | null; businessHours?: string | null; minOrderAmount?: number | null; firstBuyDiscount?: number; couponCampaign?: string; billpayMaxSalePrice?: number; billpayMaxFaceValue?: number; billpayMaxBundleTotal?: number; billpayMinValidDays?: number; billpayExpireRefundPolicy?: string },
+        input: { name?: string; tenantNo?: number; isOfficial?: boolean; domain?: string; industryType?: string; storefrontMode?: string; storefrontHomeLayout?: string; couponFloorGroups?: string; rating?: number | null; businessHours?: string | null; minOrderAmount?: number | null; firstBuyDiscount?: number; couponCampaign?: string; billpayMaxSalePrice?: number; billpayMaxFaceValue?: number; billpayMaxBundleTotal?: number; billpayMinValidDays?: number; billpayExpireRefundPolicy?: string; deliveryFee?: number | null; freeShippingThreshold?: number | null; serviceRadiusMeters?: number | null; monthlySales?: number | null },
     ): Promise<void> {
         const repo = this.connection.getRepository(ctx, Channel);
         const existing = await repo.findOne({ where: { id: String(channelId) } } as any);
@@ -588,6 +588,11 @@ export class TenantMemberService {
         if (input.billpayMaxBundleTotal !== undefined) cf.set('billpayMaxBundleTotal', input.billpayMaxBundleTotal || null);
         if (input.billpayMinValidDays !== undefined) cf.set('billpayMinValidDays', input.billpayMinValidDays || null);
         if (input.billpayExpireRefundPolicy !== undefined) cf.set('billpayExpireRefundPolicy', input.billpayExpireRefundPolicy || null);
+        // 店铺经济信息（平台首页展示）：null 表示清除
+        if (input.deliveryFee !== undefined) cf.set('deliveryFee', input.deliveryFee ?? null);
+        if (input.freeShippingThreshold !== undefined) cf.set('freeShippingThreshold', input.freeShippingThreshold ?? null);
+        if (input.serviceRadiusMeters !== undefined) cf.set('serviceRadiusMeters', input.serviceRadiusMeters ?? null);
+        if (input.monthlySales !== undefined) cf.set('monthlySales', input.monthlySales ?? null);
         await this.channelService.update(ctx, {
             id: channelId,
             customFields: Object.fromEntries(cf),

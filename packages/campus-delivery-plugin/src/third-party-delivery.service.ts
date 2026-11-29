@@ -14,6 +14,7 @@ import { CampusBuilding } from './campus-building.entity';
 import { CampusFulfillmentConfig } from './campus-fulfillment-config.entity';
 import { CampusNotifyService } from './campus-notify.service';
 import { HallService } from './hall.service';
+import { leg1LateReason } from './relay-reservation.service';
 import { ExternalProviderCode, GeoPointLike, resolveDropoff, resolvePickup, resolveRoutePlan } from './route-matrix';
 
 const loggerCtx = 'ThirdPartyDelivery';
@@ -37,6 +38,25 @@ const TP_STATUS_RANK: Record<string, number> = {
 export function nextHallStateAfterHandover(handover: string): { hallStatus: string; deliveryStatus: string | null } {
     if (handover === 'direct_to_user') return { hallStatus: 'delivered', deliveryStatus: 'delivered' };
     return { hallStatus: 'open', deliveryStatus: null };
+}
+
+/** 交接照片上下限（R1 取证）：至少 1 张，最多 6 张，单条 URL 限长 */
+export const HANDOVER_PHOTOS_MAX = 6;
+export const HANDOVER_PHOTO_URL_MAX = 500;
+
+/**
+ * 第一段送达交接证据校验（纯函数，便于单测）：
+ * 商家/自营「已送达交接点」必须带照片，否则丢餐争议无法定责。
+ */
+export function normalizeHandoverPhotos(photos?: string[] | null): string[] {
+    const list = (photos ?? []).map(p => String(p ?? '').trim()).filter(Boolean);
+    if (!list.length) throw new UserInputError('送达交接点需至少一张交接照片');
+    if (list.length > HANDOVER_PHOTOS_MAX) throw new UserInputError(`交接照片最多 ${HANDOVER_PHOTOS_MAX} 张`);
+    for (const url of list) {
+        if (url.length > HANDOVER_PHOTO_URL_MAX) throw new UserInputError('交接照片地址过长');
+        if (!/^https?:\/\//i.test(url)) throw new UserInputError('交接照片地址不合法');
+    }
+    return list;
 }
 
 interface GatewayLike {
@@ -198,6 +218,11 @@ export class ThirdPartyDeliveryService implements OnApplicationBootstrap {
             items: (order.lines ?? []).map(l => ({ name: l.productVariant?.name ?? '餐品', quantity: l.quantity })),
             remark: cf.note ?? undefined,
         });
+        // 外部快递 ETA（P3-2）：平台下单返回的预计时长 → 落 thirdPartyEta*；
+        // R1/R2 同步刷新第一段 ETA（leg1EtaAt），供预约窗口/骑手卡片/看板统一口径。
+        const etaMinutes = Number((delivery as any)?.etaMinutes);
+        const hasEta = Number.isFinite(etaMinutes) && etaMinutes > 0;
+        const etaAt = hasEta ? new Date(Date.now() + etaMinutes * 60_000) : null;
 
         // 落库改条件写（P1-1）：下单与落库之间用户可能已取消（hallStatus 已脱厅或订单 state=Cancelled），
         // 无条件写会把已退款单改回 third_party 复活，并留下孤儿运单（双份运费）。
@@ -219,6 +244,12 @@ export class ThirdPartyDeliveryService implements OnApplicationBootstrap {
                 handoverPointAddress: dropoff.address ?? null,
                 handoverPointLat: dropoff.lat,
                 handoverPointLng: dropoff.lng,
+                // 外部 ETA 快照（无 ETA 时置空，避免上一段运单的陈旧值残留）
+                thirdPartyEtaMinutes: hasEta ? Math.round(etaMinutes) : null,
+                thirdPartyEtaAt: etaAt,
+                ...(etaAt && (plan.route === 'R1' || plan.route === 'R2')
+                    ? { leg1EtaAt: etaAt, leg1EtaSource: 'external' }
+                    : {}),
                 hallStatus: 'third_party',
                 campusCause: 'external_dispatched',
             },
@@ -424,9 +455,12 @@ export class ThirdPartyDeliveryService implements OnApplicationBootstrap {
             if (next.hallStatus === 'open') {
                 // R1/R2：送达交接点 → 进大厅接力。条件写（仅 third_party）：
                 // 与用户取消并发时不得把已退款单拉回大厅（否则可被抢、被送达、领分成）。
+                const arrivedAt = new Date();
+                const lateReason = leg1LateReason(cf, arrivedAt);
                 const code = await this.hall.enterHallForHandover(oCtx, orderIdNum, 'external_handover', ['third_party'], {
                     ...patch,
-                    handoverAt: new Date(),
+                    handoverAt: arrivedAt,
+                    ...(lateReason ? { leg1LateReason: lateReason } : {}),
                     // R2 第一段（外部快递）抵达交接点即到校：与外部回调同语句落库，
                     // 让 leg1Status 由权威事实源驱动，避免学生端标记与之并行/覆盖。
                     ...(String(cf.fulfillmentRoute ?? '') === 'R2' ? { leg1Status: 'arrived_gate' } : {}),
@@ -540,8 +574,10 @@ export class ThirdPartyDeliveryService implements OnApplicationBootstrap {
         return { ok: true };
     }
 
-    /** 第一段（商户 / 自营快递）送达校园交接点：R1/R2 进大厅接力，R3 直接完成 */
-    async completeFirstLeg(ctx: RequestContext, orderId: number, cause: string) {
+    /** 第一段（商户 / 自营快递）送达校园交接点：R1/R2 进大厅接力，R3 直接完成。
+     *  照片为送达证据（必填，1-6 张）：与 handoverAt 同语句落库，供丢餐/错拿争议定责。 */
+    async completeFirstLeg(ctx: RequestContext, orderId: number, cause: string, photos?: string[]) {
+        const evidence = normalizeHandoverPhotos(photos);
         const order = await this.orderRepo(ctx).findOne({ where: { id: orderId as any } });
         if (!order) throw new UserInputError('订单不存在');
         const cf = order.customFields as any;
@@ -563,6 +599,7 @@ export class ThirdPartyDeliveryService implements OnApplicationBootstrap {
                 deliveryStatus: 'delivered',
                 deliveredAt: new Date(),
                 handoverAt: new Date(),
+                handoverPhotos: evidence,
                 campusCause: cause,
             });
             if (!done) throw new UserInputError('第一段已送达或订单状态已变更，请刷新后重试');
@@ -570,9 +607,14 @@ export class ThirdPartyDeliveryService implements OnApplicationBootstrap {
             return { ok: true, done: true };
         }
         // 条件入厅（仅本段配送中），handoverAt/thirdPartyState 与入厅同语句落库
+        const arrivedAt = new Date();
+        const lateReason = leg1LateReason(cf, arrivedAt);
         const code = await this.hall.enterHallForHandover(ctx, orderId, cause, [expectedStatus], {
-            handoverAt: new Date(),
+            handoverAt: arrivedAt,
+            handoverPhotos: evidence,
             thirdPartyState: '',
+            // P0-6 分段归因：第一段晚于 leg1DueAt 记 leg1_late（先记录，不自动赔付）
+            ...(lateReason ? { leg1LateReason: lateReason } : {}),
         });
         if (!code) throw new UserInputError('第一段已送达或订单状态已变更，请刷新后重试');
         return { ok: true, done: false };

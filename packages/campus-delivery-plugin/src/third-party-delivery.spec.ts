@@ -1,5 +1,32 @@
 import { describe, expect, it, vi } from 'vitest';
-import { nextHallStateAfterHandover, ThirdPartyDeliveryService } from './third-party-delivery.service';
+import {
+    nextHallStateAfterHandover,
+    normalizeHandoverPhotos,
+    ThirdPartyDeliveryService,
+} from './third-party-delivery.service';
+
+describe('normalizeHandoverPhotos 交接证据校验', () => {
+    it('空数组 / 未传 → 拒绝（送达必须带证据）', () => {
+        expect(() => normalizeHandoverPhotos([])).toThrow('至少一张交接照片');
+        expect(() => normalizeHandoverPhotos(undefined)).toThrow('至少一张交接照片');
+        expect(() => normalizeHandoverPhotos(['  ', ''])).toThrow('至少一张交接照片');
+    });
+
+    it('超过 6 张 → 拒绝', () => {
+        const many = Array.from({ length: 7 }, (_, i) => `https://cdn.example.com/${i}.jpg`);
+        expect(() => normalizeHandoverPhotos(many)).toThrow('最多 6 张');
+    });
+
+    it('非 http(s) 地址 → 拒绝', () => {
+        expect(() => normalizeHandoverPhotos(['ftp://cdn.example.com/a.jpg'])).toThrow('不合法');
+        expect(() => normalizeHandoverPhotos(['/local/a.jpg'])).toThrow('不合法');
+    });
+
+    it('正常照片 → 去空白后原样返回', () => {
+        expect(normalizeHandoverPhotos([' https://cdn.example.com/a.jpg ', 'https://cdn.example.com/b.jpg']))
+            .toEqual(['https://cdn.example.com/a.jpg', 'https://cdn.example.com/b.jpg']);
+    });
+});
 
 describe('third-party delivery', () => {
     it('R1/R2 送达交接点 → 进抢单大厅接力', () => {
@@ -36,14 +63,14 @@ describe('ThirdPartyDeliveryService.completeFirstLeg 状态前置校验', () => 
 
     it('商户配送中（merchant_delivering）→ 进大厅接力', async () => {
         const { svc, hall } = makeEnv({ id: 1, code: 'A1', customFields: { fulfilment: 'x', fulfillmentRoute: 'R1', deliveryPlan: 'merchant', hallStatus: 'merchant_delivering' } });
-        const res = await svc.completeFirstLeg(ctx, 1, 'merchant_handover');
+        const res = await svc.completeFirstLeg(ctx, 1, 'merchant_handover', ['https://cdn.example.com/a.jpg']);
         // 条件入厅：仅 merchant_delivering 可入厅，附加 handoverAt/thirdPartyState 同语句落库
         expect(hall.enterHallForHandover).toHaveBeenCalledWith(
             ctx,
             1,
             'merchant_handover',
             ['merchant_delivering'],
-            expect.objectContaining({ thirdPartyState: '' }),
+            expect.objectContaining({ thirdPartyState: '', handoverPhotos: ['https://cdn.example.com/a.jpg'] }),
         );
         expect(res).toEqual({ ok: true, done: false });
     });
@@ -51,20 +78,21 @@ describe('ThirdPartyDeliveryService.completeFirstLeg 状态前置校验', () => 
     it('入厅条件写未命中（并发取消）→ 拒绝，不返回成功', async () => {
         const { svc, hall } = makeEnv({ id: 1, code: 'A1', customFields: { fulfillmentRoute: 'R1', deliveryPlan: 'merchant', hallStatus: 'merchant_delivering' } });
         hall.enterHallForHandover.mockResolvedValueOnce('');
-        await expect(svc.completeFirstLeg(ctx, 1, 'merchant_handover')).rejects.toThrow('第一段已送达或订单状态已变更');
+        await expect(svc.completeFirstLeg(ctx, 1, 'merchant_handover', ['https://cdn.example.com/a.jpg'])).rejects.toThrow('第一段已送达或订单状态已变更');
     });
 
     it('重复调用（已回大厅 open）→ 拒绝，不重置大厅/交接码', async () => {
         const { svc, hall } = makeEnv({ id: 1, code: 'A1', customFields: { fulfillmentRoute: 'R1', deliveryPlan: 'merchant', hallStatus: 'open' } });
-        await expect(svc.completeFirstLeg(ctx, 1, 'merchant_handover')).rejects.toThrow('第一段已送达或订单状态已变更');
+        await expect(svc.completeFirstLeg(ctx, 1, 'merchant_handover', ['https://cdn.example.com/a.jpg'])).rejects.toThrow('第一段已送达或订单状态已变更');
         expect(hall.enterHallForHandover).not.toHaveBeenCalled();
     });
 
     it('自营快递配送中（owned_dispatched）R3 → 直接完成', async () => {
         const { svc, hall, notify } = makeEnv({ id: 2, code: 'A2', customFields: { fulfillmentRoute: 'R3', deliveryPlan: 'owned', hallStatus: 'owned_dispatched' } });
-        const res = await svc.completeFirstLeg(ctx, 2, 'owned_handover');
+        const res = await svc.completeFirstLeg(ctx, 2, 'owned_handover', ['https://cdn.example.com/a.jpg']);
         expect(hall.transitionFrom).toHaveBeenCalledWith(ctx, 2, ['owned_dispatched'], expect.objectContaining({
             hallStatus: 'delivered', deliveryStatus: 'delivered',
+            handoverPhotos: ['https://cdn.example.com/a.jpg'],
         }));
         expect(notify.user).toHaveBeenCalledWith(ctx, 2, 'orderDelivered');
         expect(res).toEqual({ ok: true, done: true });
@@ -73,13 +101,13 @@ describe('ThirdPartyDeliveryService.completeFirstLeg 状态前置校验', () => 
     it('R3 第一段完成时订单已取消（条件写未命中）→ 拒绝且不通知', async () => {
         const { svc, hall, notify } = makeEnv({ id: 2, code: 'A2', customFields: { fulfillmentRoute: 'R3', deliveryPlan: 'owned', hallStatus: 'owned_dispatched' } });
         hall.transitionFrom.mockResolvedValueOnce(false);
-        await expect(svc.completeFirstLeg(ctx, 2, 'owned_handover')).rejects.toThrow('第一段已送达或订单状态已变更');
+        await expect(svc.completeFirstLeg(ctx, 2, 'owned_handover', ['https://cdn.example.com/a.jpg'])).rejects.toThrow('第一段已送达或订单状态已变更');
         expect(notify.user).not.toHaveBeenCalled();
     });
 
     it('状态与线路不符（自营 plan 但仍是 merchant_delivering）→ 拒绝', async () => {
         const { svc } = makeEnv({ id: 3, code: 'A3', customFields: { fulfillmentRoute: 'R1', deliveryPlan: 'owned', hallStatus: 'merchant_delivering' } });
-        await expect(svc.completeFirstLeg(ctx, 3, 'owned_handover')).rejects.toThrow('第一段已送达或订单状态已变更');
+        await expect(svc.completeFirstLeg(ctx, 3, 'owned_handover', ['https://cdn.example.com/a.jpg'])).rejects.toThrow('第一段已送达或订单状态已变更');
     });
 });
 
@@ -156,7 +184,7 @@ describe('ThirdPartyDeliveryService 商户接单超时转自营池后的接单/�
         await svc.pickupOwned(ctx, 9);
         expect(order.customFields.deliveryStatus).toBe('in_progress');
         expect(order.customFields.pickedUpAt).toBeInstanceOf(Date);
-        await expect(svc.completeFirstLeg(ctx, 9, 'owned_handover')).resolves.toEqual({ ok: true, done: true });
+        await expect(svc.completeFirstLeg(ctx, 9, 'owned_handover', ['https://cdn.example.com/a.jpg'])).resolves.toEqual({ ok: true, done: true });
         expect(order.customFields.hallStatus).toBe('delivered');
         expect(order.customFields.deliveryStatus).toBe('delivered');
     });
@@ -186,7 +214,7 @@ describe('ThirdPartyDeliveryService 商户接单超时转自营池后的接单/�
 
         await svc.acceptOwned(ctx, 10);
         await svc.pickupOwned(ctx, 10);
-        await expect(svc.completeFirstLeg(ctx, 10, 'owned_handover')).resolves.toEqual({ ok: true, done: false });
+        await expect(svc.completeFirstLeg(ctx, 10, 'owned_handover', ['https://cdn.example.com/a.jpg'])).resolves.toEqual({ ok: true, done: false });
         expect(hall.enterHallForHandover).toHaveBeenCalledWith(ctx, 10, 'owned_handover', ['owned_dispatched'], expect.anything());
     });
 });

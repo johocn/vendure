@@ -30,11 +30,17 @@ export const campusAddonFeeProcess: OrderProcess<any> = {
         if (!conn || !orderService) return;
         const cf = (order.customFields ?? {}) as any;
         if (cf.orderKind === 'errand') return;
-        // 行与商品自定义字段必须重新加载：过渡回调传入的 order 未 join productVariant.product
-        const full = await conn.getRepository(ctx, Order).findOne({
-            where: { id: order.id as any },
-            relations: ['lines', 'lines.productVariant', 'lines.productVariant.product', 'surcharges'],
-        });
+        // 行与商品自定义字段必须重新加载：过渡回调传入的 order 未 join productVariant.product。
+        // 用 join 一次取回，避免多关系 findOne 触发 RelationIdLoader 并行查询同一 pg client。
+        const full = await conn
+            .getRepository(ctx, Order)
+            .createQueryBuilder('o')
+            .leftJoinAndSelect('o.lines', 'line')
+            .leftJoinAndSelect('line.productVariant', 'variant')
+            .leftJoinAndSelect('variant.product', 'product')
+            .leftJoinAndSelect('o.surcharges', 'surcharge')
+            .where('o.id = :id', { id: order.id })
+            .getOne();
         if (!full) return;
         const existing = (full.surcharges ?? []).filter(x => x.sku === ADDON_FEE_SKU);
         for (const s of existing) {

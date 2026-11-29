@@ -2,6 +2,7 @@ import { Args, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { Allow, Ctx, ID, RequestContext, UserInputError } from '@vendure/core';
 import { CampusPermissions } from './permissions';
 import { MerchantAdminService } from './merchant-admin.service';
+import { CampusMerchantStoreService } from './campus-merchant-store.service';
 
 /** JSON 字符串入参解析：语法错误直接以 UserInputError 反馈给后台，避免落库脏数据 */
 function parseJson(raw: string): any {
@@ -19,7 +20,29 @@ function parseJsonList(raw: string[]): any[] {
 
 @Resolver()
 export class MerchantAdminResolver {
-    constructor(private merchant: MerchantAdminService) {}
+    constructor(
+        private merchant: MerchantAdminService,
+        private merchantStores: CampusMerchantStoreService,
+    ) {}
+
+    /** 商户取货店铺（多商户，p48）：本渠道店铺列表，供商品归属选择 */
+    @Query()
+    @Allow(CampusPermissions.CampusMerchant as any)
+    async campusMyMerchantStores(@Ctx() ctx: RequestContext) {
+        return this.merchantStores.listForMerchant(ctx);
+    }
+
+    /** 商品归属取货店铺：storeId 为空=跟随渠道默认店铺 */
+    @Mutation()
+    @Allow(CampusPermissions.CampusMerchant as any)
+    async campusMerchantSetProductStore(
+        @Ctx() ctx: RequestContext,
+        @Args('productId') productId: ID,
+        @Args({ name: 'storeId', nullable: true }) storeId?: ID | null,
+    ) {
+        await this.merchantStores.setProductStore(ctx, productId, storeId ?? null);
+        return true;
+    }
 
     /** 商家接单工作台看板：本渠道待接单/备餐中/待取货/配送中 + 今日完成 */
     @Query()
@@ -168,6 +191,13 @@ export class MerchantAdminResolver {
     @Allow(CampusPermissions.CampusMerchant as any)
     async campusMerchantAcceptOrder(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
         return this.merchant.acceptOrder(ctx, orderId);
+    }
+
+    /** 商户无法自送：R1 第一段转邻达帮（自营）配送，出餐后进入自营池等骑手接单 */
+    @Mutation()
+    @Allow(CampusPermissions.CampusMerchant as any)
+    async campusMerchantRequestOwned(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
+        return this.merchant.requestOwned(ctx, orderId);
     }
 
     /** 商家侧顾客联系方式（号码保护）：开启后仅返回脱敏/虚拟号 */
@@ -1296,17 +1326,25 @@ export class MerchantAdminResolver {
         return this.merchant.pickupOwned(ctx, orderId);
     }
 
-    /** R1：商户送达校园交接点（之后由传信者接力） */
+    /** R1：商户送达校园交接点（之后由传信者接力）；photos 为送达证据（必填 1-6 张） */
     @Mutation()
     @Allow(CampusPermissions.CampusMerchant as any)
-    async campusMerchantMarkHandoverArrived(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
-        return this.merchant.markHandoverArrived(ctx, orderId);
+    async campusMerchantMarkHandoverArrived(
+        @Ctx() ctx: RequestContext,
+        @Args('orderId') orderId: ID,
+        @Args({ name: 'photos', type: () => [String], nullable: true }) photos?: string[],
+    ) {
+        return this.merchant.markHandoverArrived(ctx, orderId, photos);
     }
 
     /** 自营快递送达：R1/R2 到交接点，R3 到学生（商户可确认，运营调度也可代确认） */
     @Mutation()
     @Allow(CampusPermissions.CampusMerchant as any, CampusPermissions.CampusDispatch as any)
-    async campusMerchantMarkOwnedArrived(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
-        return this.merchant.markOwnedArrived(ctx, orderId);
+    async campusMerchantMarkOwnedArrived(
+        @Ctx() ctx: RequestContext,
+        @Args('orderId') orderId: ID,
+        @Args({ name: 'photos', type: () => [String], nullable: true }) photos?: string[],
+    ) {
+        return this.merchant.markOwnedArrived(ctx, orderId, photos);
     }
 }

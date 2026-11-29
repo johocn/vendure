@@ -10,7 +10,9 @@ import { CampusNotifyService } from './campus-notify.service';
 import { FeishuNotifyService } from './feishu/feishu-notify.service';
 import { SlotLockService } from './slot-lock.service';
 import { generateHandoverCode } from './handover-code';
-import { resolveHandoverPoint, resolveRoutePlan } from './route-matrix';
+import { LEG2_BUDGET_MIN, RelayReservationService } from './relay-reservation.service';
+import { resolveHandoverPoint, resolveRoutePlan, listHandoverPoints } from './route-matrix';
+import { HandoverSlotRule, normalizeHandoverSlots, pickFreeHandoverSlot } from './handover-slot';
 
 /** 仍在履约链路上的大厅状态（取消脱厅/回厅/条件状态迁移共用）。
  * 终态（delivered/cancelled/no_rider_final/exception_final）不在其中，任何写入都不应把终态单改回流转态。 */
@@ -58,6 +60,8 @@ export class HallService {
         private notify?: CampusNotifyService,
         /** M4 跨实例限频（多实例部署时同单重发不串号）；未注入退回进程内 Map */
         private dedupe?: CampusDedupeService,
+        /** R1 接力预约（P0）：交接完成时命中有效预约则货到即派；未注入时保持原入厅逻辑 */
+        private relay?: RelayReservationService,
     ) {}
 
     /** vendure Injector 需由 ModuleRef 构造（Nest 不直接提供 Injector 作为可注入项） */
@@ -78,6 +82,32 @@ export class HallService {
             .findOne({ where: { id: Number(buildingId) as any } });
         if (!b || b.lat == null || b.lng == null) return null;
         return { lat: Number(b.lat), lng: Number(b.lng) };
+    }
+
+    /** 交接点当前队列负载（P3-4）：同一路线未完结单按交接点名称聚合。
+     * 多交接点选点时用于轻量负载均衡；查询失败按「无负载」处理（退回纯距离选点）。 */
+    private async handoverLoads(ctx: RequestContext, route: string): Promise<Record<string, number> | undefined> {
+        try {
+            // scheduled 尚未放量，不计入当前队列
+            const statuses = ACTIVE_HALL_STATUSES.filter(s => s !== 'scheduled');
+            const res: any = await this.connection.rawConnection.query(
+                'SELECT "customFieldsHandoverpointname" AS name, count(*)::int AS c FROM "order" '
+                + 'WHERE "customFieldsHallstatus" = ANY($1::text[]) '
+                + 'AND "customFieldsFulfillmentroute" = $2 '
+                + `AND COALESCE("customFieldsHandoverpointname", '') <> '' `
+                + `AND "state" <> 'Cancelled' GROUP BY 1`,
+                [statuses, route],
+            );
+            const rows = Array.isArray(res) && Array.isArray(res[0]) ? res[0] : res;
+            const loads: Record<string, number> = {};
+            for (const r of rows ?? []) {
+                const name = String(r?.name ?? '').trim();
+                if (name) loads[name] = Number(r?.c ?? 0) || 0;
+            }
+            return loads;
+        } catch {
+            return undefined;
+        }
     }
 
     /** 预约单时段文本（'2026-10-06 11:00-11:30' 或 '11:00-11:30'）解析时长；无法解析返回 null。
@@ -132,7 +162,13 @@ export class HallService {
         const needsPoint = route === 'R1' || route === 'R2';
         // 多交接点时按收货楼栋坐标取最近；楼栋无坐标退回该路线默认点
         const dest = needsPoint ? await this.resolveDestPoint(ctx, order) : null;
-        const point = needsPoint ? resolveHandoverPoint(route as 'R1' | 'R2', cfg ?? {}, dest) : null;
+        // P3-4 自动选点：仅同一路线配置多个交接点时查一次队列负载（单点不产生额外 SQL），
+        // 距离仍为主权重，队列只做小幅惩罚（见 route-matrix.selectHandoverPoint）。
+        const points = needsPoint ? listHandoverPoints(route as 'R1' | 'R2', cfg ?? {}) : [];
+        const loads = points.length > 1 ? await this.handoverLoads(ctx, route) : undefined;
+        const point = needsPoint
+            ? resolveHandoverPoint(route as 'R1' | 'R2', cfg ?? {}, dest, loads ? { loads } : undefined)
+            : null;
         const degrade = needsPoint && !point;
         const promise = this.resolvePromise(cf, cfg);
         // 履约快照：下单时冻结，后续配置变更不影响在途单
@@ -146,6 +182,10 @@ export class HallService {
             handoverPointLng: point?.lng ?? null,
             promisedAt: promise.at,
             promiseSource: promise.source,
+            // 分段时效（P0-6）：第二段截止=承诺送达，第一段截止前移第二段预算；
+            // 仅用于迟到归因与报表口径，不参与在途订单的承诺展示。
+            leg2DueAt: promise.at,
+            leg1DueAt: new Date(promise.at.getTime() - LEG2_BUDGET_MIN * 60_000),
             ...(degrade ? { campusCause: 'no_handover_point' } : {}),
         };
         // 降级不能静默（P1）：运费按 R1/R2 收、实际按 campus_rider 直送，必须让运营可见并人工兜底。
@@ -263,6 +303,58 @@ export class HallService {
         return cfg?.merchantConfirmEnabled ? 'pending_merchant' : 'open';
     }
 
+    /**
+     * 交接格口分配（P1-2）：按订单快照的交接点名称匹配配置的格口规则，
+     * 统计同渠道同交接点「仍在货架上」的格口（open，或已抢但尚未取货），挑第一个空闲格。
+     * 未配置格口 / 已占满 / 历史脏配置 → null（不阻塞入厅，只是没有格口号）。
+     */
+    private async assignHandoverSlot(ctx: RequestContext, order: Order): Promise<string | null> {
+        const cf = (order.customFields ?? {}) as any;
+        const route = String(cf.fulfillmentRoute ?? '');
+        if (route !== 'R1' && route !== 'R2') return null;
+        const pointName = String(cf.handoverPointName ?? '').trim();
+        if (!pointName) return null;
+        const cfg = await this.connection
+            .getRepository(ctx, CampusFulfillmentConfig)
+            .findOne({ where: { channelId: ctx.channelId as any } });
+        const point = listHandoverPoints(route as 'R1' | 'R2', (cfg ?? {}) as any)
+            .find(p => String(p.name ?? '').trim() === pointName);
+        if (!point?.slots?.length) return null;
+        let rules: HandoverSlotRule[];
+        try {
+            rules = normalizeHandoverSlots(point.slots);
+        } catch {
+            return null; // 历史脏数据：不阻断入厅
+        }
+        if (!rules.length) return null;
+        // 占用口径：尚未取货的单才占格口；已取货（grabbed + in_progress）格口释放给后到单
+        const occupying = await this.connection
+            .getRepository(ctx, Order)
+            .createQueryBuilder('order')
+            .leftJoin('order.channels', 'channel')
+            .where('channel.id = :ch', { ch: ctx.channelId as any })
+            .andWhere('order.id != :id', { id: Number(order.id) })
+            .andWhere('order.customFields.handoverPointName = :name', { name: pointName })
+            .andWhere('order.customFields.handoverSlot IS NOT NULL')
+            .andWhere('order.state != :cancelled', { cancelled: 'Cancelled' })
+            .andWhere(
+                '(order.customFields.hallStatus = :open '
+                + 'OR (order.customFields.hallStatus = :grabbed AND order.customFields.deliveryStatus = :assigned))',
+                { open: 'open', grabbed: 'grabbed', assigned: 'assigned' },
+            )
+            .limit(200)
+            .getMany();
+        const occupied = occupying.map(o => String((o.customFields as any)?.handoverSlot ?? ''));
+        const slot = pickFreeHandoverSlot(rules, occupied);
+        if (!slot) {
+            Logger.warn(
+                `订单 ${order.code} 交接点 ${pointName} 格口已满（${occupied.filter(Boolean).length} 个占用），按无格口入厅`,
+                'CampusHall',
+            );
+        }
+        return slot;
+    }
+
     /** 第一段交接完成：订单进校园抢单大厅（R1/R2 接力上楼）。
      * 条件写（CAS）：仅当 hallStatus 仍在 from 集合内（本段确实在途）才入厅并生成交接码，
      * 否则说明订单已被取消/已入厅（并发回调），返回空串由调用方决定是否报错。
@@ -285,8 +377,14 @@ export class HallService {
         }
         const handoverCode = generateHandoverCode();
         const enteredAt = new Date();
+        // P1-2 格口分配：按交接点配置挑第一个空闲格口（未配置/占满为 null，不阻塞入厅）
+        const handoverSlot = await this.assignHandoverSlot(ctx, order).catch(e => {
+            Logger.warn(`订单 ${order.code} 格口分配失败（按无格口入厅）: ${e?.message ?? e}`, 'CampusHall');
+            return null;
+        });
         const moved = await this.transitionFrom(ctx, orderId, from, {
             ...extra,
+            handoverSlot,
             hallStatus: 'open',
             hallEnteredAt: enteredAt,
             deliveryStatus: 'pending',
@@ -307,6 +405,13 @@ export class HallService {
         // 第一段交接完成：给顾客一个明确节点（餐/包裹已到校园交接点，等待骑手接力）
         const point = String((order.customFields as any)?.handoverPointName ?? '校园交接点');
         this.notify?.user(ctx, order.id, 'arrivedHandover', point);
+        // P0-3 货到即派：命中有效预约且骑手在线 → 直接指派，不再等大厅抢单；失败则保持 open
+        if (this.relay) {
+            await this.relay.assignReservedOnArrival(ctx, orderId).catch(e => {
+                Logger.warn(`订单 ${order.code} 货到即派失败（已回大厅）: ${e?.message ?? e}`, 'CampusHall');
+                return false;
+            });
+        }
         Logger.info(`订单 ${order.code} 交接完成进入大厅 (${cause})，交接码已生成并脱敏`, 'CampusHall');
         return handoverCode;
     }

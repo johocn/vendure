@@ -1,12 +1,17 @@
 import { Args, ID as GqlID, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { Allow, Ctx, ID, Permission, RequestContext } from '@vendure/core';
+import { CampusRoutePlanService } from './campus-route-plan.service';
 import { RiderOpsService } from './rider-ops.service';
 import { SupportService } from './support.service';
 
 /** C 端：客服工单 / 骑手申诉 / 骑手评分 / 我的班次 / 配送导航 */
 @Resolver()
 export class SupportShopResolver {
-    constructor(private support: SupportService, private riderOps: RiderOpsService) {}
+    constructor(
+        private support: SupportService,
+        private riderOps: RiderOpsService,
+        private routePlan: CampusRoutePlanService,
+    ) {}
 
     @Query()
     @Allow(Permission.Authenticated)
@@ -95,5 +100,27 @@ export class SupportShopResolver {
     @Allow(Permission.Authenticated)
     async campusRiderNav(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
         return this.riderOps.riderNav(ctx, orderId);
+    }
+
+    /** 多单路径排序（先取后送）：不传参=当前骑手全部在途单；可按路线组或指定订单规划 */
+    @Query()
+    @Allow(Permission.Authenticated)
+    async campusRiderRoutePlan(
+        @Ctx() ctx: RequestContext,
+        @Args({ name: 'groupId', type: () => GqlID, nullable: true }) groupId?: ID,
+        @Args({ name: 'orderIds', type: () => [GqlID], nullable: true }) orderIds?: ID[],
+    ) {
+        return this.routePlan.planForRider(ctx, { groupId, orderIds });
+    }
+
+    /** 多单全程路线折线：与路线排序同源，返回可直接绘制的多站路径 */
+    @Query()
+    @Allow(Permission.Authenticated)
+    async campusRiderRouteTrack(
+        @Ctx() ctx: RequestContext,
+        @Args({ name: 'groupId', type: () => GqlID, nullable: true }) groupId?: ID,
+        @Args({ name: 'orderIds', type: () => [GqlID], nullable: true }) orderIds?: ID[],
+    ) {
+        return this.routePlan.trackForRider(ctx, { groupId, orderIds });
     }
 }

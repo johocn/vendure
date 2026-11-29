@@ -127,6 +127,17 @@ export class RiderService {
         return { status };
     }
 
+    /** 驻点骑手标签（P2-4）：空值清除，用于排班缺口统计与调度驻点匹配 */
+    async setStationPoint(ctx: RequestContext, customerId: number, point?: string | null) {
+        await this.assertCustomerInChannel(ctx, customerId);
+        const value = String(point ?? '').trim();
+        if (value.length > 60) throw new UserInputError('驻点名称过长（≤60 字）');
+        await this.connection.getRepository(ctx, Customer).update(customerId, {
+            customFields: { riderStationPoint: value || null },
+        } as any);
+        return { customerId: String(customerId), stationPoint: value || null };
+    }
+
     /** 回收某骑手名下在途任务回大厅（单条条件写，避免逐单先读后写）。
      *  仅活跃流转态 + 仍指派本人 + 未取消的单被重置；已送达/异常终态不受影响。 */
     private async reclaimActiveTasks(customerId: number): Promise<number> {

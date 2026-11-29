@@ -513,5 +513,45 @@ export const tenantChannelCustomFields: CustomFields = {
                 { languageCode: LanguageCode.zh_Hans, value: '仅 storefrontMode=coupon 时生效。JSON 数组：[{"key":"food","title":{"zh-CN":"美食","en":"Food"}}]。券超 20 张且券模板已配 category 时按此配置分组楼层（顺序=配置顺序，未命中归「更多」）；否则按券类型自动分组。' },
             ],
         },
+        {
+            name: 'deliveryFee',
+            type: 'int',
+            nullable: true,
+            label: [{ languageCode: LanguageCode.zh_Hans, value: '基础配送费（分）' }],
+            description: [{
+                languageCode: LanguageCode.zh_Hans,
+                value: '平台首页展示用，单位分；0 表示免配送费。校园配送配置保存时自动同步。',
+            }],
+        },
+        {
+            name: 'freeShippingThreshold',
+            type: 'int',
+            nullable: true,
+            label: [{ languageCode: LanguageCode.zh_Hans, value: '免配送门槛（分）' }],
+            description: [{
+                languageCode: LanguageCode.zh_Hans,
+                value: '满该金额免配送费，单位分；为空表示未配置。',
+            }],
+        },
+        {
+            name: 'serviceRadiusMeters',
+            type: 'int',
+            nullable: true,
+            label: [{ languageCode: LanguageCode.zh_Hans, value: '配送半径（米）' }],
+            description: [{
+                languageCode: LanguageCode.zh_Hans,
+                value: '平台首页按该半径判定是否可配送；为空表示不限范围。',
+            }],
+        },
+        {
+            name: 'monthlySales',
+            type: 'int',
+            nullable: true,
+            label: [{ languageCode: LanguageCode.zh_Hans, value: '月售（单）' }],
+            description: [{
+                languageCode: LanguageCode.zh_Hans,
+                value: '近 30 天订单数；餐饮优先使用 waimaiMonthlySales。',
+            }],
+        },
     ],
 };

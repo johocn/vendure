@@ -46,9 +46,17 @@ export class DomainShopResolver {
         @Args('minRating') minRating?: number,
         @Args('priceMin') priceMin?: number,
         @Args('priceMax') priceMax?: number,
+        @Args('lat') lat?: number,
+        @Args('lng') lng?: number,
+        @Args('onlyServiceable') onlyServiceable?: boolean,
+        @Args('freeDelivery') freeDelivery?: boolean,
+        @Args('maxMinOrder') maxMinOrder?: number,
+        @Args('maxDeliveryMinutes') maxDeliveryMinutes?: number,
+        @Args('hasPromo') hasPromo?: boolean,
     ): Promise<ShopDiscoveryResult> {
         return this.domainResolverService.discoverShopChannels(ctx, {
             group, industry, keyword, sort, page, pageSize, minRating, priceMin, priceMax,
+            lat, lng, onlyServiceable, freeDelivery, maxMinOrder, maxDeliveryMinutes, hasPromo,
         });
     }
 

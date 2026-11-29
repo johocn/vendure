@@ -32,11 +32,16 @@ describe('CampusNotifyService', () => {
             ? vi.fn().mockRejectedValue(new Error('message table down'))
             : vi.fn().mockResolvedValue({ id: 11 });
         const deliverySave = vi.fn().mockResolvedValue({ id: 12 });
-        // 站内信实体按名称（字符串 token）解析，其余实体（Order）走 findOne
+        // 站内信实体按名称（字符串 token）解析，其余实体（Order）走 findOne / queryBuilder
+        const qb = {
+            leftJoinAndSelect: vi.fn().mockReturnThis(),
+            where: vi.fn().mockReturnThis(),
+            getOne: findOne,
+        };
         const getRepository = vi.fn((_ctx: any, entity: any) => {
             if (entity === 'Message') return { create: (v: any) => v, save: msgSave };
             if (entity === 'MessageDelivery') return { create: (v: any) => v, save: deliverySave };
-            return { findOne };
+            return { findOne, createQueryBuilder: () => qb };
         });
         const fetchMock = vi.fn().mockResolvedValue({
             ok: true,

@@ -14,6 +14,7 @@ import { CapacityService } from './capacity.service';
 import { CampusDedupeService } from './campus-dedupe.service';
 import { CampusFulfillmentConfig } from './campus-fulfillment-config.entity';
 import { CampusNotifyService } from './campus-notify.service';
+import { pickRiderForOrder, ScoringRider } from './dispatch-scoring';
 import { CompensationTaskService } from './compensation-task.service';
 import { FeishuNotifyService } from './feishu/feishu-notify.service';
 import { HallGrabService } from './hall-grab.service';
@@ -23,6 +24,7 @@ import { createOrderRefund, refundablePayments, settleRefundOrMarkFailed } from 
 import { ThirdPartyDeliveryService } from './third-party-delivery.service';
 import { CREDIT_LIMIT, CREDIT_TIMEOUT, RiderCreditService } from './rider-credit.service';
 import { PeriodicFallback } from './periodic-fallback';
+import { RelayReservationService } from './relay-reservation.service';
 import { SupportService } from './support.service';
 
 const NOT_PICKED_TIMEOUT_MIN = 15;
@@ -41,6 +43,18 @@ const SCHEDULED_SCAN_LIMIT = 100;
 const LOCATION_RETENTION_DAYS = 30;
 /** 轨迹清理频率：每 6h 最多一次（DELETE 跨渠道，无需每轮都跑） */
 const LOCATION_CLEANUP_INTERVAL_MS = 6 * 3600_000;
+/** 调度 2.0 骑手画像（准点率/楼栋熟练度/最近位置）缓存：每渠道 10min 聚合一次，避免每分钟全表扫描 */
+const RIDER_SCORE_CACHE_MS = 10 * 60_000;
+
+/** 骑手画像缓存结构（P2-1） */
+interface RiderScoreStats {
+    /** 骑手 id → 近 30 天准时率（0-100） */
+    onTime: Map<number, number>;
+    /** `${riderId}|${buildingId}` → 该楼栋历史完成单量 */
+    familiar: Map<string, number>;
+    /** 骑手 id → 最近 10min 上报位置 */
+    locations: Map<number, { lat: number; lng: number }>;
+}
 
 /**
  * A4 方案二：第一段是否已履约（餐/包裹已到校园交接点）。
@@ -77,6 +91,8 @@ export class DispatchJobService implements OnApplicationShutdown {
     private externalCancelFails = new Map<string, { n: number; alertedAt: number }>();
     /** 轨迹清理上次执行时间（跨渠道全局，每 6h 一次） */
     private lastLocationCleanupAt = 0;
+    /** 调度 2.0 骑手画像缓存（每渠道独立 TTL，服务刚启动时为空按中性值评分） */
+    private riderScoreCache = new Map<string, { at: number; data: RiderScoreStats }>();
     /** 外部异常告警去重 TTL（进程内幂等，pm2 单实例足够；多实例需换 Redis/DB） */
     private static readonly EXTERNAL_EXCEPTION_ALERT_TTL_MS = 24 * 3600_000;
     /** §6 外部运单异常态告警去重 key（单号:外部运单号）→ 首次告警时间，状态恢复后移除 */
@@ -125,6 +141,8 @@ export class DispatchJobService implements OnApplicationShutdown {
         private support?: SupportService,
         /** M4 跨实例去重/计数（多实例下告警限频与取消失败计数共享）；未注入退回进程内 Map */
         private dedupe?: CampusDedupeService,
+        /** R1 接力（P0）：过期预约释放 + 交接点滞留升级；未注入时跳过 */
+        private relay?: RelayReservationService,
     ) {}
 
     /** 外部异常告警去重：按「单号:运单号」保留 24h（DB 去重表跨实例；无 dedupe 时退回进程内 Map） */
@@ -233,6 +251,98 @@ export class DispatchJobService implements OnApplicationShutdown {
         } catch (e: any) {
             Logger.warn(`rider location cleanup failed: ${e?.message ?? e}`, 'CampusDispatch');
         }
+    }
+
+    /**
+     * 调度 2.0 骑手画像（P2-1）：近 30 天准点率、楼栋熟练度、最近位置。
+     * 三段聚合各自容错：任一查询失败只丢该维度（评分按中性值回退），不影响派单主流程。
+     */
+    private async loadRiderScoreStats(ctx: RequestContext, cfg: CampusFulfillmentConfig): Promise<RiderScoreStats> {
+        const key = String(ctx.channelId);
+        const hit = this.riderScoreCache.get(key);
+        if (hit && Date.now() - hit.at < RIDER_SCORE_CACHE_MS) return hit.data;
+        const data: RiderScoreStats = { onTime: new Map(), familiar: new Map(), locations: new Map() };
+        const rowsOf = (out: any): any[] => {
+            const rows = Array.isArray(out) && Array.isArray(out[0]) ? out[0] : out;
+            return Array.isArray(rows) ? rows : [];
+        };
+        try {
+            const grace = String(Math.max(0, Number(cfg.timeoutGraceMinutes ?? 10)));
+            const onTimeRows = rowsOf(await this.connection.rawConnection.query(
+                'SELECT "customFieldsDeliverystaffid" AS rid, COUNT(*)::int AS scored, '
+                + 'COUNT(*) FILTER (WHERE "customFieldsDeliveredat" <= "customFieldsPromisedat" '
+                + '+ ($1 || \' minutes\')::interval)::int AS ontime '
+                + 'FROM "order" WHERE "customFieldsFulfillmentroute" IN (\'R1\',\'R2\',\'R3\') '
+                + 'AND "state" <> \'Cancelled\' AND "customFieldsDeliveredat" IS NOT NULL '
+                + 'AND "customFieldsPromisedat" IS NOT NULL '
+                + 'AND "customFieldsDeliveredat" > now() - interval \'30 days\' GROUP BY 1',
+                [grace],
+            ));
+            for (const r of onTimeRows) {
+                const rid = Number(r.rid);
+                const scored = Number(r.scored);
+                if (!Number.isFinite(rid) || !scored) continue;
+                data.onTime.set(rid, Math.round((Number(r.ontime ?? 0) / scored) * 100));
+            }
+        } catch (e: any) {
+            Logger.warn(`rider ontime stats failed: ${e?.message ?? e}`, 'CampusDispatch');
+        }
+        try {
+            const familiarRows = rowsOf(await this.connection.rawConnection.query(
+                'SELECT "customFieldsDeliverystaffid" AS rid, "customFieldsBuildingid" AS bid, COUNT(*)::int AS n '
+                + 'FROM "order" WHERE "customFieldsFulfillmentroute" IN (\'R1\',\'R2\',\'R3\') '
+                + 'AND "state" <> \'Cancelled\' AND "customFieldsDeliveredat" IS NOT NULL '
+                + 'AND "customFieldsBuildingid" IS NOT NULL '
+                + 'AND "customFieldsDeliveredat" > now() - interval \'30 days\' GROUP BY 1, 2',
+            ));
+            for (const r of familiarRows) {
+                const rid = Number(r.rid);
+                if (!Number.isFinite(rid) || r.bid == null) continue;
+                data.familiar.set(`${rid}|${String(r.bid)}`, Number(r.n ?? 0));
+            }
+        } catch (e: any) {
+            Logger.warn(`rider familiarity stats failed: ${e?.message ?? e}`, 'CampusDispatch');
+        }
+        try {
+            const locationRows = rowsOf(await this.connection.rawConnection.query(
+                'SELECT DISTINCT ON ("riderCustomerId") "riderCustomerId" AS rid, lat, lng '
+                + 'FROM campus_rider_location WHERE "channelId" = $1 '
+                + 'AND "reportedAt" > now() - interval \'10 minutes\' '
+                + 'ORDER BY "riderCustomerId", "reportedAt" DESC',
+                [ctx.channelId],
+            ));
+            for (const r of locationRows) {
+                const rid = Number(r.rid);
+                const lat = Number(r.lat);
+                const lng = Number(r.lng);
+                if (!Number.isFinite(rid) || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+                data.locations.set(rid, { lat, lng });
+            }
+        } catch (e: any) {
+            Logger.warn(`rider location stats failed: ${e?.message ?? e}`, 'CampusDispatch');
+        }
+        this.riderScoreCache.set(key, { at: Date.now(), data });
+        return data;
+    }
+
+    /** 有效接力预约的骑手 id（P2-1 预约与强派仲裁）：预约未过期时优先派给预约骑手 */
+    private activeReservedRider(order: Order, now: number): number | null {
+        const cf = order.customFields as any;
+        const rid = Number(cf?.relayReservedRiderId ?? NaN);
+        if (!Number.isFinite(rid) || !rid) return null;
+        const expire = cf?.relayReserveExpireAt ? new Date(cf.relayReserveExpireAt).getTime() : NaN;
+        return Number.isFinite(expire) && expire > now ? rid : null;
+    }
+
+    /** 取货点坐标（调度顺路度用）：接力单=交接点，其余=取货店铺快照；无有效坐标返回 null */
+    private pickupPointOf(cf: any): { lat: number; lng: number } | null {
+        const point = (lat: any, lng: any) => {
+            const la = Number(lat);
+            const ln = Number(lng);
+            if (!Number.isFinite(la) || !Number.isFinite(ln) || (la === 0 && ln === 0)) return null;
+            return { lat: la, lng: ln };
+        };
+        return point(cf?.handoverPointLat, cf?.handoverPointLng) ?? point(cf?.storeLat, cf?.storeLng);
     }
 
     /**
@@ -399,6 +509,14 @@ export class DispatchJobService implements OnApplicationShutdown {
             .getRepository(ctx, CampusFulfillmentConfig)
             .findOne({ where: { channelId: ctx.channelId as any } });
         if (cfg) {
+            // R1 接力（P0）：过期预约释放（货未到不再独占运力）+ 交接点滞留 10/20/30 分钟升级。
+            // 独立于扫描分桶（直接查 DB），单支失败不阻断其它兜底。
+            try {
+                await this.relay?.expireReservations();
+                await this.relay?.sweepHandoverStale(ctx, cfg);
+            } catch (e: any) {
+                Logger.warn(`relay sweep failed channel=${cfg.channelId}: ${e?.message ?? e}`, 'CampusDispatch');
+            }
             // 0) 预约单放量（plan 3.1）：到 scheduledFor 前 30min 才进入商家确认/大厅
             const toRelease = orders.filter(o => {
                 const cf = o.customFields as any;
@@ -533,15 +651,35 @@ export class DispatchJobService implements OnApplicationShutdown {
                     if (!active) continue;
                     load.set(rid, (load.get(rid) ?? 0) + 1);
                 }
-                const pickRider = () => {
-                    // eligible 已按「信用分高→最近活跃」排序：仅负载严格更低时才换人，平局保持原优先级
-                    let best = eligible[0];
-                    let bestLoad = load.get(Number(best.id)) ?? 0;
-                    for (const r of eligible) {
-                        const l = load.get(Number(r.id)) ?? 0;
-                        if (l < bestLoad) { best = r; bestLoad = l; }
-                    }
-                    return best;
+                // 调度 2.0 画像（P2-1）：准点率/楼栋熟练度/最近位置，失败按中性值回退
+                const riderStats = await this.loadRiderScoreStats(ctx, cfg).catch(() => ({
+                    onTime: new Map<number, number>(),
+                    familiar: new Map<string, number>(),
+                    locations: new Map<number, { lat: number; lng: number }>(),
+                }));
+                const pickRider = (o: Order) => {
+                    const cf = o.customFields as any;
+                    const candidates: Array<ScoringRider & { entity: any }> = eligible.map(r => {
+                        const id = Number(r.id);
+                        const loc = riderStats.locations.get(id);
+                        return {
+                            id,
+                            credit: Number((r.customFields as any).riderCredit ?? 100),
+                            load: load.get(id) ?? 0,
+                            onTimeRate: riderStats.onTime.get(id) ?? null,
+                            familiarOrders: riderStats.familiar.get(`${id}|${String(cf.buildingId ?? '')}`) ?? 0,
+                            stationPoint: String((r.customFields as any).riderStationPoint ?? '').trim() || null,
+                            lat: loc?.lat ?? null,
+                            lng: loc?.lng ?? null,
+                            entity: r,
+                        };
+                    });
+                    const best = pickRiderForOrder(candidates, {
+                        buildingId: cf.buildingId ?? null,
+                        handoverPointName: cf.handoverPointName ?? null,
+                        pickup: this.pickupPointOf(cf),
+                    });
+                    return best?.entity ?? null;
                 };
                 const stale = orders.filter(o => {
                     const cf = o.customFields as any;
@@ -551,7 +689,11 @@ export class DispatchJobService implements OnApplicationShutdown {
                 }).sort((a, b) => this.enteredMs(a) - this.enteredMs(b));
                 for (const o of stale) {
                     try {
-                        const rider = pickRider();
+                        // 预约与强派仲裁：预约未过期且骑手仍在可派列表时，优先交给预约骑手
+                        const reserved = this.activeReservedRider(o, now);
+                        const reservedRider = reserved ? eligible.find(r => Number(r.id) === reserved) : undefined;
+                        const rider = reservedRider ?? pickRider(o);
+                        if (!rider) continue;
                         const ok = await this.grab.grabByRider(ctx, o.id as any, rider);
                         if (ok) {
                             load.set(Number(rider.id), (load.get(Number(rider.id)) ?? 0) + 1);
@@ -731,6 +873,8 @@ export class DispatchJobService implements OnApplicationShutdown {
                         // hallEnteredAt 是自营池无人接单的计时锚点（不可沿用 createdAt，否则下一轮立即判超时）。
                         // 同时清空骑手指派/取餐残留，避免旧值让取餐判断错。
                         const enteredAt = new Date();
+                        // P1-4 第一段波次：同店铺+同交接点的转自营单共用组 id，骑手可整组接单
+                        const waveGid = this.waveGroupId(ctx, cf);
                         const moved = await this.hall.transitionFrom(ctx, Number(o.id), ['pending_merchant'], {
                             hallStatus: 'owned_pool',
                             hallEnteredAt: enteredAt,
@@ -740,9 +884,10 @@ export class DispatchJobService implements OnApplicationShutdown {
                             assignedAt: null,
                             pickedUpAt: null,
                             campusCause: 'merchant_accept_timeout',
+                            routeGroupId: waveGid,
                         });
                         if (!moved) continue;
-                        Logger.warn(`Order ${o.code} merchant accept timeout → owned pool`, 'CampusDispatch');
+                        Logger.warn(`Order ${o.code} merchant accept timeout → owned pool (wave ${waveGid})`, 'CampusDispatch');
                         void this.feishu?.pushEvent(
                             'exception',
                             '商户接单超时（转自营）',
@@ -753,6 +898,7 @@ export class DispatchJobService implements OnApplicationShutdown {
                         cf.hallStatus = 'owned_pool';
                         cf.hallEnteredAt = enteredAt;
                         cf.deliveryPlan = 'owned';
+                        cf.routeGroupId = waveGid;
                     } else {
                         const moved = await this.hall.transitionFrom(ctx, Number(o.id), ['pending_merchant'], {
                             hallStatus: 'open',
@@ -1244,6 +1390,26 @@ export class DispatchJobService implements OnApplicationShutdown {
 
     /** 即时单（无 deliverySlotId）打包时间窗：入厅时间差 ≤10min 视为顺路 */
     private static readonly ROUTE_IMM_WINDOW_MIN = 10;
+    /** 第一段波次（P1-4）：同店铺+同交接点的 R1 商户超时转自营单，在该窗口内共用一个波次组 id */
+    private static readonly WAVE_WINDOW_MS = 10 * 60_000;
+    /** 波次组缓存：key = 渠道|店铺|交接点 → 最近一次波次 id 与时间戳 */
+    private waveCache = new Map<string, { gid: string; at: number }>();
+
+    /**
+     * 第一段波次组 id（P1-4）：同商户、同交接点的 R1 单在 10 分钟窗口内共用组 id，
+     * 自营骑手可一次接走整组（H5 按 routeGroupId 聚合展示 + 批量接单）。
+     * 窗口过期后重开新组，避免不同时段的单被长期绑在一起。
+     */
+    private waveGroupId(ctx: RequestContext, cf: any): string {
+        const key = `${ctx.channelId}|${String(cf.storeId ?? '')}|${String(cf.handoverPointName ?? '')}`;
+        const now = Date.now();
+        const hit = this.waveCache.get(key);
+        if (hit && now - hit.at <= DispatchJobService.WAVE_WINDOW_MS) return hit.gid;
+        const gid = `wave-${now}-${Math.random().toString(36).slice(2, 8)}`;
+        this.waveCache.set(key, { gid, at: now });
+        return gid;
+    }
+
 
     /**
      * T1.5 多单顺路打包（plan 3.3）：同渠道 hallStatus='open' 的 R1/R3 配送单

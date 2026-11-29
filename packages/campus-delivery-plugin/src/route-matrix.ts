@@ -43,6 +43,8 @@ export interface HandoverPointConfig {
     lng: number;
     /** 兜底默认点：订单无可定位坐标时使用；每条路线最多一个生效 */
     isDefault?: boolean;
+    /** 交接格口（P1）：[{prefix:'A',count:10}] → A-01..A-10，送达时按占用分配 */
+    slots?: Array<{ prefix: string; count: number }>;
 }
 
 export interface RouteConfig {
@@ -199,22 +201,34 @@ export function haversineMeters(a: { lat: number; lng: number }, b: { lat: numbe
     return 2 * R * Math.asin(Math.sqrt(Math.min(1, s)));
 }
 
+/** 多交接点选择的可选负载参数（P3-4）：距离为主权重，队列只做小幅修正 */
+export interface HandoverPointLoads {
+    /** 交接点名称 → 当前未完结单量（入厅/在途） */
+    loads?: Record<string, number>;
+    /** 每单折算的距离惩罚（米，默认 60）；最多计 3 单，避免队列压过距离 */
+    queuePenaltyMeters?: number;
+}
+
 /**
- * 选交接点：有收货坐标取最近；否则取默认点；再否则取第一个。
+ * 选交接点：有收货坐标时按「距离 + 队列惩罚」取最优；否则取默认点；再否则取第一个。
+ * 队列惩罚 = min(3, 未完结单量) × queuePenaltyMeters，未传 loads 时退化为纯最近距离（行为不变）。
  * 都缺返回 null（调用方按「未配置交接点」降级处理，禁止用 (0,0) 派单）。
  */
 export function selectHandoverPoint(
     route: CampusRoute,
     cfg: RouteConfig,
     dest?: { lat: number; lng: number } | null,
+    opts?: HandoverPointLoads,
 ): GeoPointLike | null {
     const list = listHandoverPoints(route, cfg);
     if (!list.length) return null;
     let picked: HandoverPointConfig;
     if (dest && Number.isFinite(dest.lat) && Number.isFinite(dest.lng)) {
-        picked = list.reduce((best, p) =>
-            haversineMeters(dest, p) < haversineMeters(dest, best) ? p : best,
-        );
+        const penalty = Math.max(0, Number(opts?.queuePenaltyMeters ?? 60));
+        const loads = opts?.loads ?? {};
+        const score = (p: HandoverPointConfig) =>
+            haversineMeters(dest, p) + Math.min(3, Math.max(0, Number(loads[p.name] ?? 0) || 0)) * penalty;
+        picked = list.reduce((best, p) => (score(p) < score(best) ? p : best));
     } else {
         picked = list.find(p => p.isDefault) ?? list[0];
     }
@@ -232,8 +246,9 @@ export function resolveHandoverPoint(
     route: CampusRoute,
     cfg: RouteConfig,
     dest?: { lat: number; lng: number } | null,
+    opts?: HandoverPointLoads,
 ): GeoPointLike | null {
-    return selectHandoverPoint(route, cfg, dest);
+    return selectHandoverPoint(route, cfg, dest, opts);
 }
 
 /** 外部快递的收货点：R1/R2 打本路线交接点；R3 直送打用户地址；R4 无配送 */

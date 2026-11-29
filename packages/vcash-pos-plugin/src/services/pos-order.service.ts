@@ -70,9 +70,14 @@ export class PosOrderService {
         // 取单/历史挂单可能缺少 orderKind（旧数据），补齐后再返回，
         // 否则 marketplace 订单流程会以 "not all lines have shipping" 阻断转入 ArrangingPayment。
         if ((existing.customFields as any)?.orderKind !== 'assistant') {
-          await this.connection.getRepository(Order).update(existing.id, {
-            customFields: { ...existing.customFields, orderKind: 'assistant' } as any,
-          });
+          // 只写 orderKind：整份 customFields 回写会覆盖其它插件并发写入的字段
+          await this.connection
+            .getRepository(Order)
+            .createQueryBuilder()
+            .update(Order)
+            .set({ customFields: { orderKind: 'assistant' } } as any)
+            .where('id = :id', { id: existing.id })
+            .execute();
         }
         return existing;
       }
@@ -572,12 +577,14 @@ export class PosOrderService {
       throw new UserInputError('空订单不允许挂单');
     }
 
-    await this.connection.getRepository(Order).update(order.id, {
-      customFields: {
-        ...order.customFields,
-        orderType: 'hold',
-      },
-    });
+    // 只写 orderType：整份 customFields 回写会覆盖其它插件并发写入的字段
+    await this.connection
+      .getRepository(Order)
+      .createQueryBuilder()
+      .update(Order)
+      .set({ customFields: { orderType: 'hold' } } as any)
+      .where('id = :id', { id: order.id })
+      .execute();
 
     await this.connection.getRepository(PosSession).update(session.id, {
       activeOrderId: null,
@@ -638,15 +645,21 @@ export class PosOrderService {
       session.activeOrderId = null;
     }
 
-    await this.connection.getRepository(Order).update(order.id, {
-      customFields: {
-        ...order.customFields,
-        orderType: 'sale',
-        posSessionId: session.id,
-        // 旧挂单可能没有 orderKind，取单时补齐
-        orderKind: 'assistant',
-      } as any,
-    });
+    // 只写本次要改的字段：整份 customFields 回写会覆盖其它插件并发写入的字段
+    await this.connection
+      .getRepository(Order)
+      .createQueryBuilder()
+      .update(Order)
+      .set({
+        customFields: {
+          orderType: 'sale',
+          posSessionId: session.id,
+          // 旧挂单可能没有 orderKind，取单时补齐
+          orderKind: 'assistant',
+        },
+      } as any)
+      .where('id = :id', { id: order.id })
+      .execute();
     await this.connection.getRepository(PosSession).update(session.id, {
       activeOrderId: Number(order.id),
     });

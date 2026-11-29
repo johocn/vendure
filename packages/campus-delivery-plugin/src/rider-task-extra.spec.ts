@@ -41,6 +41,7 @@ describe('RiderTaskService.orderRider', () => {
             distanceMeters: null,
             etaMinutes: null,
             deliveryStatus: 'assigned',
+            relayStage: null,
             phone: null,
         });
     });
@@ -64,6 +65,7 @@ describe('RiderTaskService.orderRider', () => {
             distanceMeters: null,
             etaMinutes: null,
             deliveryStatus: 'in_progress',
+            relayStage: null,
             phone: null,
         });
         const env2 = makeEnv({

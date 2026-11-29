@@ -302,28 +302,38 @@ export class LogisticsPlugin implements OnApplicationBootstrap {
     private async recalcSplitShipping(ctx: RequestContext, orderId: ID): Promise<void> {
         try {
             const orderService = this.injector.get(OrderService);
-            const order = await orderService.findOne(ctx, orderId);
-            if (!order || !(order.shippingLines?.length)) {
-                return;
-            }
-            const hasSplit = (order.lines ?? []).some((line: OrderLine & { customFields?: any }) => {
-                const raw = (line.customFields as any)?.stockLocationsJson;
-                if (!raw) {
-                    return false;
+            const connection = this.injector.get(TransactionalConnection);
+            // 事件订阅在事务结束后异步执行，可能与支付成功后的入厅写入（customFieldsHallstatus 等）并发。
+            // 先锁行再重读，最后整实体 save：否则 save 会带着入厅前读到的旧 customFields 把入厅快照覆盖回去
+            // （实测 order 222/223/224：hallStatus 写入后 4~8ms 被本次 save 清空）。
+            await connection.withTransaction(ctx, async txCtx => {
+                const repo = connection.getRepository(txCtx, Order);
+                const order = await repo.findOne({
+                    where: { id: orderId as any },
+                    lock: { mode: 'pessimistic_write' },
+                });
+                if (!order || !(order.shippingLines?.length)) {
+                    return;
                 }
-                try {
-                    const arr = JSON.parse(String(raw));
-                    return Array.isArray(arr) && arr.length > 0;
-                } catch {
-                    return false;
+                const hasSplit = (order.lines ?? []).some((line: OrderLine & { customFields?: any }) => {
+                    const raw = (line.customFields as any)?.stockLocationsJson;
+                    if (!raw) {
+                        return false;
+                    }
+                    try {
+                        const arr = JSON.parse(String(raw));
+                        return Array.isArray(arr) && arr.length > 0;
+                    } catch {
+                        return false;
+                    }
+                });
+                if (!hasSplit) {
+                    return;
                 }
+                const updated = await orderService.applyPriceAdjustments(txCtx, order);
+                await repo.save(updated, { reload: false });
+                Logger.info(`拆单运费重算 order#${order.code ?? orderId} -> shippingWithTax=${updated.shippingWithTax}`, loggerCtx);
             });
-            if (!hasSplit) {
-                return;
-            }
-            const updated = await orderService.applyPriceAdjustments(ctx, order);
-            await this.injector.get(TransactionalConnection).getRepository(ctx, Order).save(updated, { reload: false });
-            Logger.info(`拆单运费重算 order#${order.code ?? orderId} -> shippingWithTax=${updated.shippingWithTax}`, loggerCtx);
         } catch (e: any) {
             Logger.warn(`拆单运费重算失败 order#${orderId}: ${e?.message ?? e}`, loggerCtx);
         }

@@ -98,6 +98,8 @@ export class CampusFulfillmentConfig extends VendureEntity {
     @Column({ nullable: true, type: 'float' }) storeLng: number | null; // 档口/门店取货点经度
     /** 动态配送计价配置（时段高峰/供需/手动倍率/封顶），null=关闭，回退分区固定运费 */
     @Column({ type: 'simple-json', nullable: true }) dynamicPricing: Record<string, any> | null;
+    /** 骑手动态激励（P3-1）：高峰时段奖/预约兑现奖/当日冲单奖，null=关闭；结构见 rider-incentive.ts */
+    @Column({ type: 'simple-json', nullable: true }) riderIncentive: Record<string, any> | null;
     /** 接单班次校验：开启后骑手仅能在后台登记的排班时段内抢单 */
     @Column({ default: false }) shiftCheckEnabled: boolean;
     /** 自动拉黑阈值：近 30 天顾客主动取消订单达到该次数自动加入黑名单（0 = 关闭） */

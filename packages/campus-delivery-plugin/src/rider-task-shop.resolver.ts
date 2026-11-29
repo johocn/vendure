@@ -1,8 +1,10 @@
 import { Args, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { Allow, Ctx, ID, Permission, RequestContext } from '@vendure/core';
 import { R2MarkService } from './r2-mark.service';
+import { HallGrabService } from './hall-grab.service';
 import { HallService } from './hall.service';
 import { RiderTaskService } from './rider-task.service';
+import { RelayReservationService } from './relay-reservation.service';
 
 @Resolver()
 export class RiderTaskShopResolver {
@@ -10,7 +12,23 @@ export class RiderTaskShopResolver {
         private riderTaskService: RiderTaskService,
         private r2Mark: R2MarkService,
         private hall: HallService,
+        private hallGrab: HallGrabService,
+        private relay: RelayReservationService,
     ) {}
+
+    /** 接力预约看板（P0）：第一段 ETA 进入 15 分钟窗口的 R1/R2 单 + 本人已预约单 */
+    @Query()
+    @Allow(Permission.Authenticated)
+    async campusRelayBoard(@Ctx() ctx: RequestContext) {
+        return this.relay.board(ctx);
+    }
+
+    /** 自营任务池（骑手端自营入口）：跨营业渠道 owned_pool 单，未认证骑手被 assertApprovedRider 拒绝 */
+    @Query()
+    @Allow(Permission.Authenticated)
+    async campusOwnedPoolAll(@Ctx() ctx: RequestContext) {
+        return this.hallGrab.ownedPoolAll(ctx);
+    }
 
     /** 需登录骑手：service 内部 assertApprovedRider，未登录/未批准/信用分不足抛 ForbiddenError。 */
     @Query()
@@ -24,6 +42,13 @@ export class RiderTaskShopResolver {
     @Allow(Permission.Authenticated)
     async campusRiderCustomerContact(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
         return this.riderTaskService.customerContact(ctx, orderId);
+    }
+
+    /** 送达前 COD 应收金额（分）：仅本单骑手可查，非 COD 单 required=false */
+    @Query()
+    @Allow(Permission.Authenticated)
+    async campusRiderCodInfo(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
+        return this.riderTaskService.codInfo(ctx, orderId);
     }
 
     /** 需登录：仅下单人本人可查（service 内归属校验） */
@@ -40,15 +65,26 @@ export class RiderTaskShopResolver {
         return this.riderTaskService.handoverCode(ctx, orderId);
     }
 
-    /** 开始配送：接力单（R1/R2）需传交接码，service 内校验。 */
+    /** 开始配送：接力单（R1/R2）需传交接码；争议/滞留单需传取货照片（P1-6）。 */
     @Mutation()
     @Allow(Permission.Authenticated)
     async campusStartTask(
         @Ctx() ctx: RequestContext,
         @Args('orderId') orderId: ID,
         @Args('code', { nullable: true }) code?: string,
+        @Args('photos', { nullable: true, type: () => [String] }) photos?: string[],
     ) {
-        return this.riderTaskService.start(ctx, orderId, code);
+        return this.riderTaskService.start(ctx, orderId, code, photos);
+    }
+
+    /** 同交接点批量取货（P1-3）：逐单校验交接码，返回逐单结果（单条失败不影响其余） */
+    @Mutation()
+    @Allow(Permission.Authenticated)
+    async campusBatchStartTasks(
+        @Ctx() ctx: RequestContext,
+        @Args('orders') orders: Array<{ orderId: ID; code?: string }>,
+    ) {
+        return this.riderTaskService.batchStart(ctx, orders ?? []);
     }
 
     /** 转单回大厅；已取货必须拍照交接。错误语义：未登录/非本人 ForbiddenError，状态/缺照片 UserInputError。 */
@@ -63,6 +99,25 @@ export class RiderTaskShopResolver {
         return this.riderTaskService.transfer(ctx, orderId, photos, note);
     }
 
+    /** 骑手接自营任务：owned_pool → owned_dispatched 并绑定本人（含渠道归属校验）。 */
+    @Mutation()
+    @Allow(Permission.Authenticated)
+    async campusRiderAcceptOwned(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
+        return this.riderTaskService.acceptOwnedTask(ctx, orderId);
+    }
+
+    /** 自营单送达：R1/R2 到校园交接点入厅接力；R3 直送学生（拍照 + 分成）。 */
+    @Mutation()
+    @Allow(Permission.Authenticated)
+    async campusRiderOwnedArrived(
+        @Ctx() ctx: RequestContext,
+        @Args('orderId') orderId: ID,
+        @Args('photos', { nullable: true, type: () => [String] }) photos?: string[],
+        @Args('note', { nullable: true }) note?: string,
+    ) {
+        return this.riderTaskService.ownedArrived(ctx, orderId, photos, note);
+    }
+
     @Mutation()
     @Allow(Permission.Authenticated)
     async campusDeliverTask(
@@ -73,6 +128,21 @@ export class RiderTaskShopResolver {
         @Args({ name: 'cashAmount', type: () => Int, nullable: true }) cashAmount?: number,
     ) {
         return this.riderTaskService.deliver(ctx, orderId, photos, note, cashAmount);
+    }
+
+    /** 预约接力（P0）：订单保持前段状态、对该骑手独占；货到交接点后自动转为指派 */
+    @Mutation()
+    @Allow(Permission.Authenticated)
+    async campusReserveRelay(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
+        return this.relay.reserve(ctx, orderId);
+    }
+
+    /** 释放本人接力预约（货到前有效；货已到需直接取货或转单） */
+    @Mutation()
+    @Allow(Permission.Authenticated)
+    async campusReleaseRelay(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
+        const res = await this.relay.releaseByRider(ctx, orderId);
+        return !!res.ok;
     }
 
     /** 骑手位置上报（配送中 10s 一次）：本人 + assigned/in_progress 才写，送达/转单由 service 清除。 */

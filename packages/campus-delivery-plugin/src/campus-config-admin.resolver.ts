@@ -1,6 +1,7 @@
 import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { Allow, Ctx, ID, Permission, RequestContext, UserInputError } from '@vendure/core';
 import { CampusConfigService } from './campus-config.service';
+import { CampusMerchantStoreService, MerchantStoreInput } from './campus-merchant-store.service';
 import { ErrandService } from './errand.service';
 import { MerchantAdminService } from './merchant-admin.service';
 import { CampusPermissions } from './permissions';
@@ -15,6 +16,7 @@ export class CampusConfigAdminResolver {
         private stores: WaimaiStoreService,
         private profileEnsure: ShippingProfileEnsureService,
         private merchant: MerchantAdminService,
+        private merchantStores: CampusMerchantStoreService,
     ) {}
 
     @Query()
@@ -35,7 +37,7 @@ export class CampusConfigAdminResolver {
     @Query()
     @Allow(CampusPermissions.CampusConfig as any)
     async campusConfig(@Ctx() ctx: RequestContext) {
-        return this.config.getConfig(ctx);
+        return this.toConfigView(await this.config.getConfig(ctx));
     }
 
     @Mutation()
@@ -91,7 +93,7 @@ export class CampusConfigAdminResolver {
     @Mutation()
     @Allow(CampusPermissions.CampusConfig as any)
     async campusUpdateConfig(@Ctx() ctx: RequestContext, @Args('input') input: any) {
-        return this.config.updateConfig(ctx, input);
+        return this.toConfigView(await this.config.updateConfig(ctx, input));
     }
 
     @Mutation()
@@ -140,6 +142,48 @@ export class CampusConfigAdminResolver {
         return this.stores.updateStoreConfig(ctx, Number(channelId), input);
     }
 
+    /** 商户取货店铺坐标（多商户，p48）：按渠道列出全部店铺（含停用） */
+    @Query()
+    @Allow(CampusPermissions.CampusConfig as any)
+    async campusMerchantStores(@Ctx() ctx: RequestContext, @Args('channelId') channelId: ID) {
+        this.assertChannelScope(ctx, Number(channelId));
+        return this.merchantStores.list(ctx, Number(channelId));
+    }
+
+    @Mutation()
+    @Allow(CampusPermissions.CampusConfig as any)
+    async campusCreateMerchantStore(
+        @Ctx() ctx: RequestContext,
+        @Args('channelId') channelId: ID,
+        @Args('input') input: any,
+    ) {
+        this.assertChannelScope(ctx, Number(channelId));
+        return this.merchantStores.create(ctx, Number(channelId), input as MerchantStoreInput);
+    }
+
+    @Mutation()
+    @Allow(CampusPermissions.CampusConfig as any)
+    async campusUpdateMerchantStore(
+        @Ctx() ctx: RequestContext,
+        @Args('channelId') channelId: ID,
+        @Args('id') id: ID,
+        @Args('input') input: any,
+    ) {
+        this.assertChannelScope(ctx, Number(channelId));
+        return this.merchantStores.update(ctx, id, Number(channelId), input as MerchantStoreInput);
+    }
+
+    @Mutation()
+    @Allow(CampusPermissions.CampusConfig as any)
+    async campusDeleteMerchantStore(
+        @Ctx() ctx: RequestContext,
+        @Args('channelId') channelId: ID,
+        @Args('id') id: ID,
+    ) {
+        this.assertChannelScope(ctx, Number(channelId));
+        return this.merchantStores.remove(ctx, id, Number(channelId));
+    }
+
     /** 运营中心推送/重推外部快递（R2 待推送、R3 外部策略；复用商家侧同源实现，带渠道归属校验） */
     @Mutation()
     @Allow(CampusPermissions.CampusDispatch as any)
@@ -168,6 +212,15 @@ export class CampusConfigAdminResolver {
     async campusEnsureDefaultShippingProfile(@Ctx() ctx: RequestContext, @Args('channelId') channelId: ID) {
         this.assertChannelScope(ctx, Number(channelId));
         return this.profileEnsure.ensureDefaultShippingProfile(ctx, Number(channelId));
+    }
+
+    /** JSON 列在 GraphQL 侧按 String 契约下发（前端解析编辑）：避免对象被 String 序列化直接报错 */
+    private toConfigView(cfg: any) {
+        return {
+            ...cfg,
+            deliveryFeeTiers: cfg?.deliveryFeeTiers ? JSON.stringify(cfg.deliveryFeeTiers) : null,
+            riderIncentive: cfg?.riderIncentive ? JSON.stringify(cfg.riderIncentive) : null,
+        };
     }
 
     /** 平台超管（跨租户视角）判定：与 cjk wallet-admin 同口径 */

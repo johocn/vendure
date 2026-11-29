@@ -23,6 +23,8 @@ import { CampusConfigAdminResolver } from './campus-config-admin.resolver';
 import { CampusConfigService } from './campus-config.service';
 import { CampusSmsService } from './campus-sms.service';
 import { CampusFulfillmentConfig } from './campus-fulfillment-config.entity';
+import { CampusMerchantStore } from './campus-merchant-store.entity';
+import { CampusMerchantStoreService } from './campus-merchant-store.service';
 import { CampusZone } from './campus-zone.entity';
 import { campusCustomFields } from './custom-fields';
 import { DeliverySlot } from './delivery-slot.entity';
@@ -82,6 +84,7 @@ import { CampusRiderLocation } from './campus-rider-location.entity';
 import { RiderLedgerAdminResolver } from './rider-ledger-admin.resolver';
 import { RiderLedgerService } from './rider-ledger.service';
 import { RiderOpsService } from './rider-ops.service';
+import { CampusRoutePlanService } from './campus-route-plan.service';
 import { SupportAdminResolver } from './support-admin.resolver';
 import { CompensationAdminResolver } from './compensation-admin.resolver';
 import { SupportService } from './support.service';
@@ -91,6 +94,9 @@ import { DispatchAdminService } from './dispatch-admin.service';
 import { DispatchJobService } from './dispatch-job.service';
 import { DeliveryStatsResolver } from './delivery-stats.resolver';
 import { DeliveryStatsService } from './delivery-stats.service';
+import { RelayStatsResolver } from './relay-stats.resolver';
+import { RelayStatsService } from './relay-stats.service';
+import { RelayStaffingService } from './relay-staffing.service';
 import { SalesStatsResolver } from './sales-stats.resolver';
 import { SalesStatsService } from './sales-stats.service';
 import { AddressChangeAdminResolver, AddressChangeShopResolver } from './address-change.resolver';
@@ -117,6 +123,7 @@ import { FeishuRiderGrabService } from './feishu/feishu-rider-grab.service';
 import { CampusErrandShippingLineAssignmentStrategy } from './errand-shipping-line-assignment';
 import { HallGrabService } from './hall-grab.service';
 import { HallService } from './hall.service';
+import { RelayReservationService } from './relay-reservation.service';
 import { HallShopResolver, OrderDeliveryShopResolver } from './hall-shop.resolver';
 import { InvoiceShopResolver } from './campus-invoice.resolver';
 import { CreateCampusTablesMigration } from './migrations/create-campus-tables';
@@ -192,6 +199,17 @@ import { P44OrderCancelAuditMigration } from './migrations/p44-order-cancel-audi
 import { P45CodReceiptLedgerMigration } from './migrations/p45-cod-receipt-ledger';
 import { P47SchemaDiffAlignmentMigration } from './migrations/p47-schema-diff-alignment';
 import { P46RiderFeishuAppMigration } from './migrations/p46-rider-feishu-app';
+import { P48MerchantStoreMigration } from './migrations/p48-merchant-store-coordinates';
+import { P49RouteSeqMigration } from './migrations/p49-route-seq';
+import { P50RelayReservationMigration } from './migrations/p50-relay-reservation';
+import { P51HandoverEvidenceMigration } from './migrations/p51-handover-evidence';
+import { P52RelayStaffingMigration } from './migrations/p52-relay-staffing';
+import { P53RiderIncentiveMigration } from './migrations/p53-rider-incentive';
+import { P54HandoverPhotosOrderReviewMigration } from './migrations/p54-handover-photos-order-review';
+import { BackfillChannelEconFields } from './migrations/backfill-channel-econ-fields';
+import { CampusOrderReview } from './order-review.entity';
+import { OrderReviewService } from './order-review.service';
+import { OrderReviewShopResolver } from './order-review-shop.resolver';
 import { CampusCodReceipt, CampusCodRefundLink } from './cod-receipt.entities';
 import { CodCollectionService } from './cod-receipt.service';
 import { CodReceiptAdminResolver } from './cod-receipt.resolver';
@@ -217,7 +235,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
 
 @VendurePlugin({
     imports: [PluginCommonModule],
-    entities: [CampusZone, CampusBuilding, RiderEarning, CampusFulfillmentConfig, DeliverySlot, RiderCreditLog, RiderWithdrawalRequest, PaymentTimeoutTask, CampusAddressChange, CampusSupportTicket, CampusRiderAppeal, CampusBlacklist, CampusChatConversation, CampusChatMessage, CampusRiderShift, CampusRiderSession, CampusRiderReview, CampusRiderLocation, CampusPrintJob, CampusAdCampaign, CampusLockerStation, CampusTrackEvent, CampusErrorReport, CampusCompensationTask, CampusCodReceipt, CampusCodRefundLink],
+    entities: [CampusZone, CampusBuilding, RiderEarning, CampusFulfillmentConfig, CampusMerchantStore, DeliverySlot, RiderCreditLog, RiderWithdrawalRequest, PaymentTimeoutTask, CampusAddressChange, CampusSupportTicket, CampusRiderAppeal, CampusBlacklist, CampusChatConversation, CampusChatMessage, CampusRiderShift, CampusRiderSession, CampusRiderReview, CampusRiderLocation, CampusPrintJob, CampusAdCampaign, CampusLockerStation, CampusTrackEvent, CampusErrorReport, CampusCompensationTask, CampusCodReceipt, CampusCodRefundLink, CampusOrderReview],
     providers: [
         CreateCampusTablesMigration,
         AddRouteDeliveryConfigMigration,
@@ -274,6 +292,16 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
         P45CodReceiptLedgerMigration,
         P47SchemaDiffAlignmentMigration,
         P46RiderFeishuAppMigration,
+        P48MerchantStoreMigration,
+        P49RouteSeqMigration,
+        P50RelayReservationMigration,
+        P51HandoverEvidenceMigration,
+        P52RelayStaffingMigration,
+        P53RiderIncentiveMigration,
+        P54HandoverPhotosOrderReviewMigration,
+        BackfillChannelEconFields,
+        OrderReviewService,
+        CampusMerchantStoreService,
         CodCollectionService,
         CodRefundPolicyService,
         CampusDedupeService,
@@ -310,6 +338,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
         BackfillWaimaiIndustryMigration,
         CampusConfigService,
         RiderOpsService,
+        CampusRoutePlanService,
         SupportService,
         ChatService,
         CampusSmsService,
@@ -320,6 +349,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
         SlotLockService,
         HallService,
         HallGrabService,
+        RelayReservationService,
         RiderTaskService,
         RiderCreditService,
         RiderWalletService,
@@ -327,6 +357,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
         DispatchJobService,
         DispatchAdminService,
         DeliveryStatsService,
+        RelayStatsService,
+        RelayStaffingService,
         SalesStatsService,
         TelemetryService,
         TelemetryRetentionJob,
@@ -398,6 +430,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     freeShippingThreshold: Int
                     """配送费阶梯（P3-4）JSON：[{minAmount:分, fee:分}]，null=不启用"""
                     deliveryFeeTiers: String
+                    """骑手动态激励（P3-1）JSON，null=关闭"""
+                    riderIncentive: String
                     timeoutCompensationEnabled: Boolean!
                     timeoutGraceMinutes: Int!
                     """超时赔付回扫窗口（小时，1-168），默认 24"""
@@ -421,6 +455,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     merchantAutoOpenMinutes: Int
                     """配送费阶梯（P3-4）JSON：[{minAmount:分, fee:分}]，null=不启用"""
                     deliveryFeeTiers: String
+                    """骑手动态激励（P3-1）JSON，null=关闭"""
+                    riderIncentive: String
                     timeoutCompensationEnabled: Boolean
                     timeoutGraceMinutes: Int
                     timeoutCompensationWindowHours: Int
@@ -458,6 +494,11 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
 
                 type CampusSetRiderStatusResult {
                     status: String!
+                }
+
+                type CampusRiderStationResult {
+                    customerId: ID!
+                    stationPoint: String
                 }
 
                 type MerchantBoardLine {
@@ -1692,10 +1733,34 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     shopNo: String!
                 }
 
+                type CampusMerchantStore {
+                    id: ID!
+                    channelId: ID!
+                    name: String!
+                    address: String
+                    phone: String
+                    lat: Float!
+                    lng: Float!
+                    isDefault: Boolean!
+                    enabled: Boolean!
+                }
+
+                input CampusMerchantStoreInput {
+                    name: String
+                    address: String
+                    phone: String
+                    lat: Float
+                    lng: Float
+                    isDefault: Boolean
+                    enabled: Boolean
+                }
+
                 type CampusStoreConfigWithChannel {
                     channelId: ID!
                     channelName: String!
                     channelToken: String!
+                    """商户取货店铺坐标（多商户）：空数组=尚未建店，订单回退渠道兜底坐标"""
+                    stores: [CampusMerchantStore!]!
                     routesEnabled: [String!]!
                     routeFirstLeg: [CampusRouteCarrier!]!
                     handoverPoints: [CampusHandoverPoint!]!
@@ -1716,6 +1781,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     freeShippingThreshold: Int
                     """配送费阶梯（P3-4）JSON：[{minAmount:分, fee:分}]，null=不启用"""
                     deliveryFeeTiers: String
+                    """骑手动态激励（P3-1）JSON：{enabled, peak:{windows,bonusPerOrder}, reservation:{bonusPerOrder}, dailyTiers}，null=关闭"""
+                    riderIncentive: String
                     dynamicPricing: String
                     notifyTemplateAccepted: String
                     notifyTemplateRiderAssigned: String
@@ -1826,6 +1893,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     freeShippingThreshold: Int
                     """配送费阶梯（P3-4）JSON：[{minAmount:分, fee:分}]，null=不启用"""
                     deliveryFeeTiers: String
+                    """骑手动态激励（P3-1）JSON：{enabled, peak:{windows,bonusPerOrder}, reservation:{bonusPerOrder}, dailyTiers}，null=关闭"""
+                    riderIncentive: String
                     dynamicPricing: String
                     notifyTemplateAccepted: String
                     notifyTemplateRiderAssigned: String
@@ -2146,6 +2215,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     soldToday: Int!
                     """今日剩余可售份数；null=不限"""
                     remaining: Int
+                    """取货店铺 ID（多商户，p48）；null=跟随渠道默认店铺"""
+                    storeId: ID
                 }
 
                 type CampusMerchantProductList {
@@ -2236,6 +2307,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     amount: Int!
                     """其中小费（分，仅展示，不额外叠加）"""
                     tip: Int!
+                    """其中动态激励（P3-1，分；已计入 amount）"""
+                    bonus: Int!
                     """credited / pending / crediting"""
                     status: String!
                     createdAt: DateTime!
@@ -2395,6 +2468,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     riderApplications(status: String!, skip: Int, take: Int): RiderApplicationList!
                     campusDispatchBoard: CampusDispatchBoard!
                     campusStoreConfigs: [CampusStoreConfigWithChannel!]!
+                    """商户取货店铺坐标（多商户，p48）：按渠道列出全部店铺（含停用）"""
+                    campusMerchantStores(channelId: ID!): [CampusMerchantStore!]!
                     """广告位报价（分/天）"""
                     campusAdSlots: [CampusAdSlot!]!
                     """商家侧：本渠道广告投放单"""
@@ -2420,6 +2495,10 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     campusMerchantCustomerContact(orderId: ID!): CampusPrivacyContact!
                     riderWithdrawals(status: String, skip: Int, take: Int): [RiderWithdrawalRequest!]!
                     campusDeliveryStats(range: String): CampusDeliveryStats!
+                    """R1 接力专项看板（P2-3）：分段准时/交接等待/预约覆盖兑现/丢餐率/单均成本，可按交接点与时段下钻"""
+                    campusRelayStats(range: String): CampusRelayStats!
+                    """驻点排班建议（P2-4）：近 4 周同星期几同小时单量预测 + 驻点骑手缺口；date 缺省=明天"""
+                    campusRelayStaffingPlan(date: String): CampusRelayStaffingPlan!
                     """销售侧经营 BI（P4-1）：今日/7日/30日"""
                     campusSalesStats(range: String, from: String, to: String): CampusSalesStats!
                     campusAddressChanges(status: String, orderId: ID, skip: Int, take: Int): [CampusAddressChangeRow!]!
@@ -2442,6 +2521,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     campusOrderRiderTrack(orderId: ID, orderCode: String): CampusRiderTrack!
                     campusRiderTrack(riderCustomerId: ID!, from: String!, to: String!): CampusRiderTrack!
                     campusMerchantProducts(search: String, skip: Int, take: Int): CampusMerchantProductList!
+                    """商户取货店铺（多商户，p48）：本渠道店铺列表（含停用），供商品归属选择"""
+                    campusMyMerchantStores: [CampusMerchantStore!]!
                     """KDS 出餐屏（P1-4）：待接单/备餐中队列"""
                     campusMerchantKitchenQueue: CampusKitchenQueue!
                     """备餐汇总（§79）：今日待接单/备餐中/已出餐商品份数 + 加料份数"""
@@ -2564,6 +2645,77 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     stages: [CampusDeliveryStage!]!
                     attribution: CampusDeliveryAttribution!
                     storeComparison: [CampusDeliveryStoreLine!]!
+                }
+
+                type CampusRelayStatsKpi {
+                    relayOrders: Int!
+                    leg1OnTimeRate: Float!
+                    handoverWaitP50: Float!
+                    handoverWaitP95: Float!
+                    leg2OnTimeRate: Float!
+                    reserveCoverage: Float!
+                    reserveFulfillRate: Float!
+                    lostRate: Float!
+                    avgRelayCostFen: Int!
+                }
+
+                type CampusRelayLateBreakdown {
+                    leg1Late: Int!
+                    handoverWait: Int!
+                    leg2Late: Int!
+                    none: Int!
+                }
+
+                type CampusRelayPointLine {
+                    handoverPoint: String!
+                    orders: Int!
+                    leg1OnTimeRate: Float!
+                    handoverWaitP50: Float!
+                    handoverWaitP95: Float!
+                    leg2OnTimeRate: Float!
+                    lostRate: Float!
+                }
+
+                type CampusRelayHourLine {
+                    hour: Int!
+                    orders: Int!
+                    handoverWaitP50: Float!
+                }
+
+                type CampusRelayStats {
+                    range: String!
+                    windowStart: DateTime!
+                    kpis: CampusRelayStatsKpi!
+                    lateBreakdown: CampusRelayLateBreakdown!
+                    byPoint: [CampusRelayPointLine!]!
+                    byHour: [CampusRelayHourLine!]!
+                }
+
+                type CampusRelayStaffingRow {
+                    handoverPoint: String!
+                    hour: Int!
+                    avgOrders: Float!
+                    suggestedRiders: Int!
+                    taggedRiders: Int!
+                    gap: Int!
+                }
+
+                type CampusRelayStaffingGap {
+                    handoverPoint: String!
+                    peakHour: Int!
+                    suggestedRiders: Int!
+                    taggedRiders: Int!
+                    maxGap: Int!
+                }
+
+                type CampusRelayStaffingPlan {
+                    targetDate: String!
+                    weekday: Int!
+                    weeks: Int!
+                    capacityPerRiderHour: Int!
+                    rows: [CampusRelayStaffingRow!]!
+                    gaps: [CampusRelayStaffingGap!]!
+                    totalGap: Int!
                 }
 
                 type CampusSalesKpi {
@@ -2749,6 +2901,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     campusCreateSlot(input: DeliverySlotInput!): DeliverySlot!
                     campusUpdateSlot(id: ID!, input: DeliverySlotUpdateInput!): DeliverySlot!
                     campusSetRiderStatus(customerId: ID!, status: String!): CampusSetRiderStatusResult!
+                    """驻点骑手标签（P2-4）：point 为空即清除，用于排班缺口与调度驻点匹配"""
+                    campusSetRiderStation(customerId: ID!, point: String): CampusRiderStationResult!
                     """绑定/解绑骑手飞书身份（openId 为空即解绑，可重复重绑）"""
                     campusSetRiderFeishuBinding(customerId: ID!, openId: String, appId: String): Boolean!
                     """骑手合规登记（P2-5：健康证/保险/背调），返回最新合规判定"""
@@ -2760,6 +2914,10 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     campusForceCancelOrder(orderId: ID!, reason: String!): Boolean!
                     campusEnsureErrandProducts: CampusErrandProductResult!
                     campusUpdateStoreConfig(channelId: ID!, input: CampusStoreConfigInput!): CampusStoreConfigWithChannel!
+                    """商户取货店铺坐标（多商户，p48）：新增/编辑/删除，渠道内唯一默认店铺"""
+                    campusCreateMerchantStore(channelId: ID!, input: CampusMerchantStoreInput!): CampusMerchantStore!
+                    campusUpdateMerchantStore(channelId: ID!, id: ID!, input: CampusMerchantStoreInput!): CampusMerchantStore!
+                    campusDeleteMerchantStore(channelId: ID!, id: ID!): Boolean!
                     """商家下单广告（按天计费，下单即固化单价与总价，状态 pendingPay）"""
                     campusMerchantCreateAd(slot: String!, title: String!, startDate: String!, endDate: String!, imageUrl: String, linkUrl: String): CampusAdCampaign!
                     """商家支付广告费（模拟支付，转待审核；重复调用幂等）"""
@@ -2791,6 +2949,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     """设置商品套餐内容（P1-2）：combo 为 ComboConfig 的 JSON 字符串，null 清除"""
                     campusMerchantSetProductCombo(productId: ID!, combo: String): CampusMerchantComboResult!
                     campusMerchantAcceptOrder(orderId: ID!): CampusMerchantOpResult!
+                    """商户无法自送（R1）：第一段转邻达帮骑手，出餐完成后进入自营池等待接单"""
+                    campusMerchantRequestOwned(orderId: ID!): CampusMerchantOpResult!
                     campusMerchantCookingDone(orderId: ID!): CampusMerchantOpResult!
                     """批量接单（§73）：逐单走既有接单状态机，失败单跳过并在 failed 中回报"""
                     campusMerchantBatchAcceptOrders(orderIds: [ID!]!): CampusMerchantBatchResult!
@@ -2922,8 +3082,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     campusMerchantAcceptOwned(orderId: ID!): CampusMerchantOpResult!
                     """自营快递确认取餐（assigned → in_progress）"""
                     campusMerchantPickupOwned(orderId: ID!): CampusMerchantOpResult!
-                    campusMerchantMarkHandoverArrived(orderId: ID!): CampusFirstLegResult!
-                    campusMerchantMarkOwnedArrived(orderId: ID!): CampusFirstLegResult!
+                    campusMerchantMarkHandoverArrived(orderId: ID!, photos: [String!]): CampusFirstLegResult!
+                    campusMerchantMarkOwnedArrived(orderId: ID!, photos: [String!]): CampusFirstLegResult!
                     approveRiderWithdraw(id: ID!, remark: String, payoutRef: String, payoutProof: String): RiderWithdrawalRequest!
                     rejectRiderWithdraw(id: ID!, remark: String): RiderWithdrawalRequest!
                     """打款失败回退：PAID → FAILED 并退回骑手余额"""
@@ -2942,6 +3102,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     campusSaveRiderShift(input: CampusRiderShiftInput!): CampusRiderShift!
                     campusDeleteRiderShift(id: ID!): CampusRemoveResult!
                     campusMerchantSetProductSoldOut(productId: ID!, soldOut: Boolean!): CampusMerchantSoldOutResult!
+                    """商品归属取货店铺（多商户，p48）：storeId 为空=跟随渠道默认店铺"""
+                    campusMerchantSetProductStore(productId: ID!, storeId: ID): Boolean!
                     campusMerchantSetAllProductsSoldOut(soldOut: Boolean!): CampusMerchantSoldOutBatchResult!
                     """沽清次日自动恢复（§66）：开关；开启后每日 04:00 把全店沽清批次恢复在售"""
                     campusMerchantSetSoldOutAutoRestore(enabled: Boolean!): CampusSoldOutAutoRestore!
@@ -3218,7 +3380,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                 }
             `;
         },
-        resolvers: [CampusConfigAdminResolver, RiderAdminResolver, RiderLedgerAdminResolver, DispatchAdminResolver, MerchantAdminResolver, AfterSalesReviewAdminResolver, PaymentTimeoutAdminResolver, DeliveryStatsResolver, SalesStatsResolver, AddressChangeAdminResolver, SupportAdminResolver, CompensationAdminResolver, ChatAdminResolver, CampusAdAdminResolver, CampusLockerAdminResolver, TelemetryAdminResolver, CodReceiptAdminResolver],
+        resolvers: [CampusConfigAdminResolver, RiderAdminResolver, RiderLedgerAdminResolver, DispatchAdminResolver, MerchantAdminResolver, AfterSalesReviewAdminResolver, PaymentTimeoutAdminResolver, DeliveryStatsResolver, RelayStatsResolver, SalesStatsResolver, AddressChangeAdminResolver, SupportAdminResolver, CompensationAdminResolver, ChatAdminResolver, CampusAdAdminResolver, CampusLockerAdminResolver, TelemetryAdminResolver, CodReceiptAdminResolver],
     },
     shopApiExtensions: {
         schema: () => {
@@ -3253,6 +3415,10 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     channelId: ID!
                     """楼栋是否已配置经纬度；false 时交接点按默认点兜底（C 端据此提示）"""
                     hasCoords: Boolean!
+                    """楼栋纬度（C 端就近选楼；未配置为 null）"""
+                    lat: Float
+                    """楼栋经度（C 端就近选楼；未配置为 null）"""
+                    lng: Float
                 }
 
                 type RiderProfile {
@@ -3307,6 +3473,10 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     riderCustomerId: ID!
                     amount: Int!
                     tip: Int!
+                    """其中动态激励（P3-1，分；已计入 amount）"""
+                    bonus: Int!
+                    """激励命中原因（高峰/预约兑现/冲单奖）"""
+                    bonusNote: String
                     status: String!
                     createdAt: DateTime
                     channelId: ID!
@@ -3380,6 +3550,10 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     minOrderAmount: Int
                     deliveryFee: Int
                     storeAddress: String
+                    """门店取货点纬度（C 端按距离排序；未配置为 null）"""
+                    storeLat: Float
+                    """门店取货点经度（C 端按距离排序；未配置为 null）"""
+                    storeLng: Float
                     storePhone: String
                     storeNotice: String
                     businessHours: String
@@ -3437,6 +3611,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     distanceMeters: Int
                     etaMinutes: Int
                     deliveryStatus: String
+                    """接力阶段（P1-5）：to_handover=去交接点取货 / to_user=已取货送往用户"""
+                    relayStage: String
                 }
 
                 type CampusRiderLocation {
@@ -3522,6 +3698,12 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     buildingId: String
                     deliverySlotText: String
                     routeGroupId: String
+                    """接力单交接点名称（R1/R2 第二段取货/送达指引）"""
+                    handoverPointName: String
+                    """接力单交接点地址"""
+                    handoverPointAddress: String
+                    """交接格口（P1）：如 A-01"""
+                    handoverSlot: String
                 }
 
                 type CampusHallOrder {
@@ -3540,6 +3722,59 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     orderId: ID!
                     ok: Boolean!
                     message: String
+                }
+
+                """批量取货入参（P1-3）：同交接点多单，逐单携带交接码"""
+                input CampusBatchStartInput {
+                    orderId: ID!
+                    code: String
+                }
+
+                """批量取货逐单结果（P1-3）：单条失败不影响其余"""
+                type CampusBatchStartResult {
+                    orderId: ID!
+                    ok: Boolean!
+                    message: String
+                }
+
+                """接力预约看板单（P0）：第一段 ETA + 交接点 + 本人的预约状态"""
+                type CampusRelayOrder {
+                    id: ID!
+                    code: String!
+                    total: Int!
+                    shipping: Int!
+                    createdAt: DateTime!
+                    channelId: ID!
+                    channelName: String!
+                    """第一段预计到交接点时间"""
+                    etaAt: DateTime
+                    """ETA 口径：distance / slot / fallback"""
+                    etaSource: String
+                    """预约失效时间（本人预约时生效）"""
+                    expiresAt: DateTime
+                    handoverPointName: String
+                    handoverPointAddress: String
+                    handoverPointLat: Float
+                    handoverPointLng: Float
+                    """交接格口（P1）：如 A-01，货到交接点后按占用自动分配"""
+                    handoverSlot: String
+                    tip: Int
+                    buildingId: String
+                    campusZone: String
+                    fulfillmentRoute: String
+                    """是否本人已预约"""
+                    reservedByMe: Boolean!
+                    """是否已被其他骑手有效预约（不展示在公共看板）"""
+                    reservedByOther: Boolean!
+                    """货是否已到交接点（预约骑手待取货）"""
+                    arrived: Boolean!
+                }
+
+                """接力预约结果：ok=false 时 message 为后端原因"""
+                type CampusRelayReserveResult {
+                    ok: Boolean!
+                    message: String
+                    expireAt: DateTime
                 }
 
                 type CampusFavoriteVariant {
@@ -3619,6 +3854,16 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     rating: Int!
                 }
 
+                """订单级评价（一单一评）：本单评分 + 标签 + 文字；骑手评分见 campusRateRider"""
+                type CampusOrderReview {
+                    id: ID!
+                    orderId: ID!
+                    rating: Int!
+                    tags: [String!]!
+                    comment: String
+                    createdAt: DateTime!
+                }
+
                 type CampusRiderShiftRow {
                     id: ID!
                     shiftDate: String!
@@ -3631,6 +3876,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                 type CampusRiderNav {
                     orderId: ID!
                     orderCode: String!
+                    """下单快照的取货店铺 ID（多商户，p48）；null=历史单/渠道兜底坐标"""
+                    storeId: ID
                     storeName: String
                     storeAddress: String
                     storePhone: String
@@ -3640,9 +3887,75 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     buildingDetail: String
                     buildingLat: Float
                     buildingLng: Float
+                    """配送路线（R1..R5）；R1/R2 为两段接力"""
+                    fulfillmentRoute: String
+                    """是否第二段（接力骑手上门）：true 时取货点为校园交接点"""
+                    isSecondLeg: Boolean!
+                    """接力段位：1=第一段（店铺→交接点），2=第二段（交接点→楼栋）；非接力单恒为 1"""
+                    leg: Int!
+                    """校园交接点快照：第一段送达点 / 第二段取货点"""
+                    handoverPointName: String
+                    handoverPointAddress: String
+                    handoverPointLat: Float
+                    handoverPointLng: Float
                     campusZone: String
                     note: String
                     deliveryStatus: String
+                }
+
+                """多单路径排序：单个停靠点上的操作（取货/送达）"""
+                type CampusRoutePlanOp {
+                    orderId: ID!
+                    orderCode: String!
+                    """pickup=取货，dropoff=送达"""
+                    kind: String!
+                    """接力段位：1=店铺→交接点，2=交接点→楼栋"""
+                    leg: Int!
+                }
+
+                """多单路径排序：物理停靠点（同坐标已合并）"""
+                type CampusRoutePlanStop {
+                    """1 起的停靠顺序"""
+                    seq: Int!
+                    name: String!
+                    address: String
+                    lat: Float!
+                    lng: Float!
+                    """到达该站的累计预计分钟数（含此前各站服务时长）"""
+                    etaMin: Int!
+                    """预计比时段截止晚多少分钟；0=未超时或无截止"""
+                    lateMin: Int!
+                    ops: [CampusRoutePlanOp!]!
+                }
+
+                """多单路径排序：无法参与规划的单及原因"""
+                type CampusRoutePlanSkipped {
+                    orderId: ID!
+                    orderCode: String!
+                    reason: String!
+                }
+
+                """多单路径排序结果（先取后送约束）"""
+                type CampusRoutePlan {
+                    stops: [CampusRoutePlanStop!]!
+                    totalDistanceM: Int!
+                    estMinutes: Int!
+                    """dp=精确解，greedy_2opt=近似解，empty=无可规划单"""
+                    source: String!
+                    skipped: [CampusRoutePlanSkipped!]!
+                }
+
+                """全程路线折线坐标（gcj02）"""
+                type CampusRouteCoord {
+                    lat: Float!
+                    lng: Float!
+                }
+
+                """多单全程路线折线：可直接用于地图 polyline"""
+                type CampusRouteTrack {
+                    points: [CampusRouteCoord!]!
+                    """tencent=真实骑行路线，straight=停靠点直线回退"""
+                    source: String!
                 }
 
                 """C 端在投广告（P2-3）：仅返回当前渠道、指定广告位、投放窗口内的广告"""
@@ -3679,12 +3992,22 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     myRemaining: Int
                 }
 
+                """送达前 COD 应收信息（单位：分）：非 COD 单 required=false、amount=0"""
+                type CampusRiderCodInfo {
+                    required: Boolean!
+                    amount: Int!
+                }
+
                 extend type Query {
                     myRiderProfile: RiderProfile!
                     campusZones: [CampusZone!]!
                     campusBuildings(zoneId: ID): [CampusBuilding!]!
                     campusHall: [Order!]!
                     campusHallAll: [CampusHallOrder!]!
+                    """骑手端自营任务池：跨营业渠道 owned_pool 单"""
+                    campusOwnedPoolAll: [CampusHallOrder!]!
+                    """接力预约看板（P0）：ETA 进入 15 分钟窗口的 R1/R2 单 + 本人已预约单"""
+                    campusRelayBoard: [CampusRelayOrder!]!
                     campusMyTasks(status: String): [Order!]!
                     campusShopSlots: [DeliverySlot!]!
                     myRiderEarnings(skip: Int, take: Int): [RiderEarning!]!
@@ -3699,6 +4022,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     campusOrderRider(orderId: ID!): CampusOrderRider
                     """骑手侧顾客联系方式（号码保护）：仅本单骑手可查"""
                     campusRiderCustomerContact(orderId: ID!): CampusPrivacyContact!
+                    """送达前 COD 应收金额（分）：仅本单骑手可查，非 COD 单 required=false"""
+                    campusRiderCodInfo(orderId: ID!): CampusRiderCodInfo!
                     """骑手交接码（R1/R2 第二段起送必填）：仅本单骑手、已抢单/配送中可读"""
                     campusTaskHandoverCode(orderId: ID!): String
                     campusR2Relay(orderId: ID!): CampusR2Relay
@@ -3716,10 +4041,17 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     campusMyRiderAppeals(skip: Int, take: Int): [CampusMyRiderAppeal!]!
                     campusMyRiderRating: CampusRiderRating!
                     campusMyRiderReviews(skip: Int, take: Int): [CampusMyRiderReviewRow!]!
+                    """本单我的订单评价（null=未评价）：订单详情展示评价入口用"""
+                    campusOrderReview(orderId: ID!): CampusOrderReview
+                    campusMyOrderReviews(skip: Int, take: Int): [CampusOrderReview!]!
                     """本人云端口味偏好 JSON（未登录返回空串）"""
                     campusMyTasteProfile: String
                     campusMyShifts(from: String, to: String): [CampusRiderShiftRow!]!
                     campusRiderNav(orderId: ID!): CampusRiderNav
+                    """多单路径排序（先取后送）：不传参=当前骑手全部在途单"""
+                    campusRiderRoutePlan(groupId: ID, orderIds: [ID!]): CampusRoutePlan!
+                    """多单全程路线折线（多站拼接）：不传参=当前骑手全部在途单"""
+                    campusRiderRouteTrack(groupId: ID, orderIds: [ID!]): CampusRouteTrack!
                     """语音/拍照搜索识别：type=voice/image，按渠道配置的服务商（内置 mock）"""
                     campusSearchAssist(type: String!, payload: String): CampusSearchAssistResult!
                     """C 端公开：按广告位取当前在投广告（最多 3 条，按投放金额降序）"""
@@ -3777,7 +4109,17 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     campusGrabOrder(orderId: ID!): Order!
                     """批量接单（P3-3）：逐单独立事务，返回每条结果；单渠道一次最多 10 单"""
                     campusGrabOrders(orderIds: [ID!]!): [CampusGrabResult!]!
-                    campusStartTask(orderId: ID!, code: String): Order!
+                    """预约接力（P0）：订单保持 open 前状态，预约骑手独占；过期自动释放"""
+                    campusReserveRelay(orderId: ID!): CampusRelayReserveResult!
+                    """释放本人接力预约"""
+                    campusReleaseRelay(orderId: ID!): Boolean!
+                    campusStartTask(orderId: ID!, code: String, photos: [String!]): Order!
+                    """同交接点批量取货（P1-3）：逐单校验交接码，返回逐单结果"""
+                    campusBatchStartTasks(orders: [CampusBatchStartInput!]!): [CampusBatchStartResult!]!
+                    """骑手接自营任务：owned_pool → owned_dispatched 并绑定本人"""
+                    campusRiderAcceptOwned(orderId: ID!): Order!
+                    """自营单送达：R1/R2 到交接点入厅接力；R3 直送学生"""
+                    campusRiderOwnedArrived(orderId: ID!, photos: [String!], note: String): Order!
                     campusTransferTask(orderId: ID!, photos: [String!]!, note: String): Order!
                     campusDeliverTask(orderId: ID!, photos: [String!]!, note: String, cashAmount: Int): Order!
                     """R5 顾客侧重发交接码（仅本人待交接订单，10 分钟限流）"""
@@ -3807,6 +4149,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     campusCloseChat(conversationId: ID!): CampusMyChatConversation!
                     campusCreateRiderAppeal(reason: String!, orderId: ID, images: [String!]): CampusMyRiderAppeal!
                     campusRateRider(orderId: ID!, rating: Int!, tags: [String!], comment: String): CampusRateRiderResult!
+                    """订单级评价（一单一评）：本人已送达订单，7 天窗口内可提交/覆盖"""
+                    campusSubmitOrderReview(orderId: ID!, rating: Int!, tags: [String!], comment: String): CampusOrderReview!
                     """退款后满意度回访（§93）：仅本人已退款完成的售后单，1-5 分"""
                     campusSubmitAfterSalesReview(requestId: ID!, score: Int!, comment: String, tags: [String!]): CampusAfterSalesReviewResult!
                     """P4-4 批量埋点上报（匿名可用），返回入库条数"""
@@ -3847,7 +4191,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                 }
             `;
         },
-        resolvers: [OrderDeliveryShopResolver, RiderShopResolver, HallShopResolver, RiderTaskShopResolver, ErrandShopResolver, WaimaiShopResolver, R2ShopResolver, InvoiceShopResolver, FavoriteShopResolver, AddressChangeShopResolver, SupportShopResolver, ChatShopResolver, CampusAdShopResolver, CampusLockerShopResolver, TasteProfileShopResolver, TelemetryShopResolver, ResumePaymentShopResolver, AfterSalesReviewShopResolver],
+        resolvers: [OrderDeliveryShopResolver, RiderShopResolver, HallShopResolver, RiderTaskShopResolver, ErrandShopResolver, WaimaiShopResolver, R2ShopResolver, InvoiceShopResolver, FavoriteShopResolver, AddressChangeShopResolver, SupportShopResolver, ChatShopResolver, CampusAdShopResolver, CampusLockerShopResolver, TasteProfileShopResolver, TelemetryShopResolver, ResumePaymentShopResolver, AfterSalesReviewShopResolver, OrderReviewShopResolver],
     },
     configuration: config => {
         config.authOptions.customPermissions = [

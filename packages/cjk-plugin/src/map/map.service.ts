@@ -69,6 +69,21 @@ export class MapService {
     }
 
     /**
+     * 请求来源（Referer）：腾讯等厂商按域名白名单校验服务端调用。
+     * 优先取来源页，其次按请求 Host 拼出站点地址。
+     */
+    private refererOf(ctx: RequestContext): string | undefined {
+        const req: any = (ctx as any).req;
+        const headers = req?.headers ?? {};
+        const origin = headers.origin || headers.referer;
+        if (typeof origin === 'string' && origin) return origin;
+        const host = headers.host;
+        if (typeof host !== 'string' || !host) return undefined;
+        const proto = String(headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+        return `${proto}://${host}`;
+    }
+
+    /**
      * 掩码 apiKey，用于 channelMapConfig 查询（展示用）
      */
     maskApiKey(key: string): string {
@@ -82,7 +97,7 @@ export class MapService {
             throw new Error(translateError(ctx, 'MAP_CONFIG_NOT_CONFIGURED'));
         }
         const provider = this.getProvider(config);
-        return this.callProvider(ctx, () => provider.fetchDistricts(parentAdcode, config.apiKey));
+        return this.callProvider(ctx, () => provider.fetchDistricts(parentAdcode, config.apiKey, this.refererOf(ctx)));
     }
 
     async reverseGeocode(ctx: RequestContext, lat: number, lng: number): Promise<ReverseGeocodeResult> {
@@ -91,7 +106,7 @@ export class MapService {
             throw new Error(translateError(ctx, 'MAP_CONFIG_NOT_CONFIGURED'));
         }
         const provider = this.getProvider(config);
-        return this.callProvider(ctx, () => provider.reverseGeocode(lat, lng, config.apiKey));
+        return this.callProvider(ctx, () => provider.reverseGeocode(lat, lng, config.apiKey, this.refererOf(ctx)));
     }
 
     /**
@@ -104,7 +119,7 @@ export class MapService {
             throw new Error(translateError(ctx, 'MAP_CONFIG_NOT_CONFIGURED'));
         }
         const provider = this.getProvider(config);
-        return this.callProvider(ctx, () => provider.geocode(input, config.apiKey, timeoutMs));
+        return this.callProvider(ctx, () => provider.geocode(input, config.apiKey, timeoutMs, this.refererOf(ctx)));
     }
 
     async getSdkConfig(ctx: RequestContext): Promise<{ provider: string; sdkUrl: string; hasConfigured: boolean }> {

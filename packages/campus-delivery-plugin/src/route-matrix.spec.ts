@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     isRouteDeliverable,
+    listHandoverPoints,
     normalizeRouteFirstLeg,
     resolveRoutePlan,
     resolveDropoff,
@@ -83,6 +84,26 @@ describe('route-matrix', () => {
         };
         expect(resolveHandoverPoint('R1', multi, { lat: 30.31, lng: 120.32 })?.name).toBe('西门驿站');
         expect(resolveHandoverPoint('R1', multi, { lat: 30.11, lng: 120.21 })?.name).toBe('东门岗亭');
+    });
+
+    it('P3-4 多交接点：队列惩罚可让空闲点胜出，但距离仍是主权重', () => {
+        const cfg = {
+            ...base,
+            handoverPoints: {
+                R1: [
+                    { name: '拥挤点', lat: 30.10, lng: 120.20 },
+                    { name: '空闲点', lat: 30.1005, lng: 120.2005 },
+                ],
+            },
+        };
+        const dest = { lat: 30.10, lng: 120.20 };
+        // 无负载 / 仅 1 单：最近点仍然胜出（惩罚 60m < 两站间距）
+        expect(resolveHandoverPoint('R1', cfg, dest)?.name).toBe('拥挤点');
+        expect(resolveHandoverPoint('R1', cfg, dest, { loads: { 拥挤点: 1 } })?.name).toBe('拥挤点');
+        // 3 单：惩罚封顶 180m，空闲点反超
+        expect(resolveHandoverPoint('R1', cfg, dest, { loads: { 拥挤点: 3, 空闲点: 0 } })?.name).toBe('空闲点');
+        // 超过 3 单不再放大惩罚（避免队列彻底压过距离）
+        expect(resolveHandoverPoint('R1', cfg, dest, { loads: { 拥挤点: 50, 空闲点: 0 } })?.name).toBe('空闲点');
     });
 
     it('多交接点：无收货坐标用默认点；未标默认则用第一个', () => {
@@ -220,5 +241,39 @@ describe('isRouteDeliverable（A1：可用交接点判定）', () => {
         expect(isRouteDeliverable('R3', null)).toBe(true);
         expect(isRouteDeliverable('R4', null)).toBe(true);
         expect(isRouteDeliverable('R5', null)).toBe(true);
+    });
+});
+
+// P1-1：交接点格口配置随 listHandoverPoints 透传（分配逻辑在 hall.service）
+describe('listHandoverPoints（P1 格口配置）', () => {
+    it('数组配置逐点返回，slots 原样保留', () => {
+        const cfg: any = {
+            handoverPoints: {
+                R1: [
+                    { name: '东门', lat: 30.1, lng: 120.2, slots: [{ prefix: 'A', count: 4 }] },
+                    { name: '西门', lat: 30.2, lng: 120.3 },
+                ],
+            },
+        };
+        const points = listHandoverPoints('R1', cfg);
+        expect(points.map(p => p.name)).toEqual(['东门', '西门']);
+        expect(points[0].slots).toEqual([{ prefix: 'A', count: 4 }]);
+        expect(points[1].slots).toBeUndefined();
+    });
+
+    it('兼容历史单点对象；缺名称/缺坐标的脏点被过滤', () => {
+        expect(
+            listHandoverPoints('R1', { handoverPoints: { R1: { name: '东门', lat: 30.1, lng: 120.2 } } } as any),
+        ).toHaveLength(1);
+        const dirty: any = {
+            handoverPoints: {
+                R1: [
+                    { name: '   ', lat: 30.1, lng: 120.2 },
+                    { name: '无坐标' },
+                    { name: '东门', lat: 30.1, lng: 120.2 },
+                ],
+            },
+        };
+        expect(listHandoverPoints('R1', dirty).map(p => p.name)).toEqual(['东门']);
     });
 });

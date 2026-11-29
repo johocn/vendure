@@ -122,4 +122,43 @@ describe('迁移列覆盖（防 F11 类缺列回归）', () => {
         const missing = channelCustomColumns().filter(col => !covered('channel', col));
         expect(missing, `以下 Channel 自定义字段列在迁移中缺失：\n${missing.join('\n')}`).toEqual([]);
     });
+
+    it('P0/P1 接力升级的 Order 自定义字段列均已登记，varchar 长度与实体一致', () => {
+        const columns = [
+            'customFieldsLeg1etaat', 'customFieldsLeg1etasource', 'customFieldsLeg1dueat', 'customFieldsLeg2dueat',
+            'customFieldsRelayreservedriderid', 'customFieldsRelayreservedat', 'customFieldsRelayreserveexpireat',
+            'customFieldsRelayacceptedat', 'customFieldsRelaystalelevel', 'customFieldsHandoverwaitsec',
+            'customFieldsLeg1latereason', 'customFieldsHandoverslot', 'customFieldsPickupphotos', 'customFieldsPickupphotoat',
+            'customFieldsHandoverphotos',
+        ];
+        expect(columns.filter(col => !covered('order', col))).toEqual([]);
+        // 线上曾因 «varchar» 无长度触发启动漂移告警：迁移里必须显式 varchar(255) 并做幂等修正
+        for (const col of ['customFieldsLeg1etasource', 'customFieldsRelayreservedriderid',
+            'customFieldsLeg1latereason', 'customFieldsHandoverslot']) {
+            expect(sql).toContain(`"${col}" varchar(255)`);
+            expect(sql).toContain(`ALTER COLUMN "${col}" TYPE varchar(255)`);
+        }
+    });
+
+    it('P2-4 驻点排班：Customer 驻点标签列已登记且带长度', () => {
+        expect(covered('customer', 'customFieldsRiderstationpoint')).toBe(true);
+        expect(sql).toContain('"customFieldsRiderstationpoint" varchar(255)');
+    });
+
+    it('P3 激励与外部 ETA：新增列已登记且 bonusNote 带长度', () => {
+        expect(covered('rider_earning', 'bonus')).toBe(true);
+        expect(covered('rider_earning', 'bonusNote')).toBe(true);
+        expect(covered('campus_fulfillment_config', 'riderIncentive')).toBe(true);
+        expect(covered('order', 'customFieldsThirdpartyetaminutes')).toBe(true);
+        expect(covered('order', 'customFieldsThirdpartyetaat')).toBe(true);
+        expect(sql).toContain('"bonusNote" varchar(255)');
+    });
+
+    it('P5-4 交接证据与订单评价：列与唯一索引已登记', () => {
+        expect(covered('order', 'customFieldsHandoverphotos')).toBe(true);
+        for (const col of ['channelId', 'customerId', 'orderId', 'rating', 'tags', 'comment']) {
+            expect(covered('campus_order_review', col), `campus_order_review.${col}`).toBe(true);
+        }
+        expect(sql).toContain('uq_campus_order_review_order');
+    });
 });

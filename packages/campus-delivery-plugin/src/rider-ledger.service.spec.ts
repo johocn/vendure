@@ -40,6 +40,7 @@ describe('RiderLedgerService.earningsLedger', () => {
             riderName: '王同学',
             amount: 650,
             tip: 200,
+            bonus: 0,
             status: 'credited',
             createdAt: '2026-10-25T04:41:00.000Z',
         });

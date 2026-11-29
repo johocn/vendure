@@ -259,6 +259,26 @@
     {
       "key": "con:campus_review_alert_rule.campus_review_alert_rule_channelId_key",
       "reason": "campus_review_alert_rule 由 p10-review-alert 迁移显式创建的「每渠道一条规则」唯一约束，属业务不变量，不随元数据删除"
+    },
+    {
+      "key": "index:idx_campus_order_review_customer_created",
+      "reason": "campus_order_review(\"customerId\", \"createdAt\") 同名索引定义漂移，属列类型差异的连带产物（createdAt 库内 timestamptz），暂不重建"
+    },
+    {
+      "key": "index:IDX_d0556dd29c9e6fc1275d968463",
+      "reason": "onebridge_rfq(\"customerId\", \"createdAt\") 同名索引定义漂移，属列类型差异的连带产物，暂不重建"
+    },
+    {
+      "key": "index:IDX_a875474c17fd66c6791efd9906",
+      "reason": "onebridge_stage_event(\"ownerType\", \"ownerCode\", \"occurredAt\") 同名索引定义漂移，属列类型差异的连带产物，暂不重建"
+    },
+    {
+      "key": "index:IDX_12e44a92c3a2e79b5e59c9ce67",
+      "reason": "onebridge_inspection_report(\"orderCode\", \"publishedAt\") 同名索引定义漂移，属列类型差异的连带产物，暂不重建"
+    },
+    {
+      "key": "index:IDX_f4b223fd7cf45fdb6f17c9ff94",
+      "reason": "onebridge_exchange_rate(\"effectiveAt\") 同名索引定义漂移，属列类型差异的连带产物，暂不重建"
     }
   ]
 }

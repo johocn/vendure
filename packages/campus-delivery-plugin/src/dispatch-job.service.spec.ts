@@ -157,6 +157,46 @@ describe('DispatchJobService.scan', () => {
         ]);
     });
 
+    it('T2 预约仲裁：未过期预约优先派给预约骑手（即使信用分更低）', async () => {
+        const { svc, grabResults } = makeEnv({
+            openOrders: [{
+                id: 1,
+                customFields: {
+                    hallStatus: 'open',
+                    hallEnteredAt: minAgo(20),
+                    relayReservedRiderId: '8',
+                    relayReserveExpireAt: new Date(now + 5 * 60_000),
+                },
+            }],
+            onlineRiders: [
+                { id: 7, customFields: { riderOnlineAt: minAgo(1), riderCredit: 100 } },
+                { id: 8, customFields: { riderOnlineAt: minAgo(1), riderCredit: 90 } },
+            ],
+        });
+        await svc.scan({ channelId: 1 } as any);
+        expect(grabResults).toEqual([{ orderId: 1, riderId: 8 }]);
+    });
+
+    it('T2 预约已过期：按调度评分正常派单', async () => {
+        const { svc, grabResults } = makeEnv({
+            openOrders: [{
+                id: 1,
+                customFields: {
+                    hallStatus: 'open',
+                    hallEnteredAt: minAgo(20),
+                    relayReservedRiderId: '8',
+                    relayReserveExpireAt: minAgo(1),
+                },
+            }],
+            onlineRiders: [
+                { id: 7, customFields: { riderOnlineAt: minAgo(1), riderCredit: 100 } },
+                { id: 8, customFields: { riderOnlineAt: minAgo(1), riderCredit: 90 } },
+            ],
+        });
+        await svc.scan({ channelId: 1 } as any);
+        expect(grabResults).toEqual([{ orderId: 1, riderId: 7 }]);
+    });
+
     it('T2 负载均衡：信用最高者已有 2 单在途 → 新超时单派给空闲骑手', async () => {
         const { svc, grabResults } = makeEnv({
             assignedOrders: [
@@ -613,6 +653,48 @@ describe('DispatchJobService.scan 路线超时兜底（R1–R3）', () => {
             pickedUpAt: null,
             campusCause: 'merchant_accept_timeout',
         }));
+    });
+
+    it('P1-4 同店铺同交接点的 R1 转自营单共用波次组 id；不同交接点不同组', async () => {
+        const env = makeEnv({
+            openOrders: [
+                { id: 51, code: 'W1', createdAt: dbMinAgo(10), customFields: { hallStatus: 'pending_merchant', fulfillmentRoute: 'R1', storeId: 's1', handoverPointName: '东门' } },
+                { id: 52, code: 'W2', createdAt: dbMinAgo(10), customFields: { hallStatus: 'pending_merchant', fulfillmentRoute: 'R1', storeId: 's1', handoverPointName: '东门' } },
+                { id: 53, code: 'W3', createdAt: dbMinAgo(10), customFields: { hallStatus: 'pending_merchant', fulfillmentRoute: 'R1', storeId: 's1', handoverPointName: '西门' } },
+            ],
+            cfg: { ...cfg, merchantAcceptMinutes: 5 },
+        });
+        await env.svc.scan({ channelId: 1 } as any);
+        const patchOf = (id: number) =>
+            env.hallSvc.transitionFrom.mock.calls.find((c: any[]) => c[1] === id)?.[3];
+        const a = patchOf(51)?.routeGroupId;
+        const b = patchOf(52)?.routeGroupId;
+        const c = patchOf(53)?.routeGroupId;
+        expect(a).toMatch(/^wave-/);
+        expect(a).toBe(b);
+        expect(a).not.toBe(c);
+    });
+
+    it('P1-4 波次窗口：10 分钟内复用组 id，过期或换店铺/交接点重新开组', () => {
+        const { svc } = makeEnv({});
+        const wave = (svc as any).waveGroupId.bind(svc);
+        const cf = { storeId: 's1', handoverPointName: '东门' };
+        const ctx = { channelId: 1 } as any;
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(new Date('2026-11-26T10:00:00+08:00'));
+            const a = wave(ctx, cf);
+            expect(a).toMatch(/^wave-/);
+            vi.setSystemTime(new Date('2026-11-26T10:09:59+08:00'));
+            expect(wave(ctx, cf)).toBe(a);
+            // 同店铺不同交接点：不同组
+            expect(wave(ctx, { ...cf, handoverPointName: '西门' })).not.toBe(a);
+            // 超过 10 分钟窗口：重新开组
+            vi.setSystemTime(new Date('2026-11-26T10:10:01+08:00'));
+            expect(wave(ctx, cf)).not.toBe(a);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('R2 商户接单超时 → 降级传信者到店取餐直送（open）', async () => {

@@ -2,9 +2,10 @@
 export interface MapProvider {
     readonly name: 'amap' | 'tencent' | 'baidu';
     getSdkLoaderUrl(apiKey: string, securityJsCode?: string): string;
-    fetchDistricts(parentAdcode: string | null, apiKey: string): Promise<DistrictNode[]>;
-    reverseGeocode(lat: number, lng: number, apiKey: string): Promise<ReverseGeocodeResult>;
-    geocode(input: GeocodeInput, apiKey: string, timeoutMs?: number): Promise<GeocodeResult>;
+    /** referer：部分厂商（腾讯）按来源域名白名单校验，服务端调用需透传请求来源 */
+    fetchDistricts(parentAdcode: string | null, apiKey: string, referer?: string): Promise<DistrictNode[]>;
+    reverseGeocode(lat: number, lng: number, apiKey: string, referer?: string): Promise<ReverseGeocodeResult>;
+    geocode(input: GeocodeInput, apiKey: string, timeoutMs?: number, referer?: string): Promise<GeocodeResult>;
 }
 
 /** 定位精度级别：门牌 > 兴趣点 > 道路 > 区县 > 城市 */

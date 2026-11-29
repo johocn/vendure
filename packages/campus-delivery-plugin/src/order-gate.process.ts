@@ -3,6 +3,7 @@ import { isWithinBusinessHours } from './business-hours';
 import { findDailyLimitViolation } from './daily-limit';
 import { ClosureDate, closedToday, safeClosureDates } from './closure-calendar';
 import { CAMPUS_ROUTES, isRouteDeliverable, type RouteConfig } from './route-matrix';
+import { MULTI_STORE_CART_MESSAGE, resolveOrderStoreSnapshot, writeOrderStoreSnapshot } from './merchant-store';
 
 /**
  * 下单前置闸门（进入 ArrangingPayment 时校验）：
@@ -224,6 +225,30 @@ export const campusOrderGateProcess: OrderProcess<any> = {
                     );
                     if (!hasZone) throw new CampusNoZoneError();
                 }
+            }
+        }
+        // 6) 取货店铺快照（多商户，p48）：商品可能分属不同商户档口，一单只能有一个取货点。
+        //    跨店购物车直接拦截；否则按「商品归属店铺 → 渠道默认店铺 → 渠道兜底坐标」快照到订单。
+        if (!isErrand && String(cf.orderKind ?? '') !== 'assistant') {
+            const resolution = await resolveOrderStoreSnapshot(
+                conn.rawConnection,
+                Number(ctx.channelId),
+                Number(order.id),
+            );
+            if (resolution.conflictStoreIds.length) {
+                throw new UserInputError(MULTI_STORE_CART_MESSAGE);
+            }
+            try {
+                await writeOrderStoreSnapshot(
+                    conn.getRepository(ctx, Order).manager,
+                    Number(order.id),
+                    resolution.snapshot,
+                );
+                Object.assign(cf, resolution.snapshot);
+            } catch (e: any) {
+                // 快照列缺失/迁移未完成时不阻断下单：riderNav 会回退渠道兜底坐标
+                // eslint-disable-next-line no-console
+                console.error('[order-gate] 店铺快照写入失败:', e?.message ?? e);
             }
         }
     },

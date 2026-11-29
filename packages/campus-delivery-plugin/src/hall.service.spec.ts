@@ -10,7 +10,7 @@ const COLUMN_FIELD: Record<string, string> = Object.fromEntries(
         'hallStatus', 'hallEnteredAt', 'deliveryPlan', 'handoverMode', 'thirdPartyProvider',
         'handoverPointName', 'handoverPointAddress', 'handoverPointLat', 'handoverPointLng',
         'promisedAt', 'promiseSource', 'campusCause', 'deliveryStatus', 'assignedAt',
-        'deliveryStaffId', 'slotLocked',
+        'deliveryStaffId', 'slotLocked', 'handoverSlot',
     ].map(f => [`${f.charAt(0).toUpperCase()}${f.slice(1).toLowerCase()}`, f]),
 );
 
@@ -249,6 +249,97 @@ describe('HallService.releaseScheduled', () => {
             { channelId: 1 } as any, order, { merchantConfirmEnabled: false } as CampusFulfillmentConfig,
         );
         expect(released).toBe(false);
+    });
+});
+
+// P1-2 交接格口：货到交接点时按占用分配格口号（未配置/占满不阻塞入厅）
+describe('HallService.enterHallForHandover 格口分配（P1）', () => {
+    function makeSlotEnv(opts: { cfg?: any; occupied?: string[]; order?: any } = {}) {
+        const updates: any[] = [];
+        const qb = {
+            leftJoin: vi.fn().mockReturnThis(),
+            where: vi.fn().mockReturnThis(),
+            andWhere: vi.fn().mockReturnThis(),
+            limit: vi.fn().mockReturnThis(),
+            getMany: vi.fn().mockResolvedValue(
+                (opts.occupied ?? []).map(s => ({ customFields: { handoverSlot: s } })),
+            ),
+        };
+        const orderRepo = {
+            findOne: vi.fn().mockResolvedValue(opts.order ?? {
+                id: 9,
+                code: 'S1',
+                customFields: { fulfillmentRoute: 'R1', handoverPointName: '东门岗亭' },
+            }),
+            createQueryBuilder: vi.fn(() => qb),
+        };
+        const cfgRepo = { findOne: vi.fn().mockResolvedValue(opts.cfg ?? null) };
+        const rawQuery = vi.fn().mockImplementation((sql: string, params: any[] = []) => {
+            const patch: Record<string, any> = {};
+            for (const m of String(sql).matchAll(/"customFields([A-Za-z]+)" = \$(\d+)/g)) {
+                patch[COLUMN_FIELD[m[1]] ?? m[1]] = params[Number(m[2]) - 1];
+            }
+            updates.push(patch);
+            return Promise.resolve([[{ id: 9 }]]);
+        });
+        const conn = {
+            getRepository: vi.fn((_ctx: any, ent: any) => ((ent as any).name === 'CampusFulfillmentConfig' ? cfgRepo : orderRepo)),
+            rawConnection: { query: rawQuery },
+        } as any;
+        const svc = new HallService(conn, {} as any, { get: vi.fn() } as any, { listOnlineRiders: vi.fn().mockResolvedValue([]) } as any);
+        return { svc, updates, qb };
+    }
+
+    const cfg = {
+        channelId: 1,
+        handoverPoints: { R1: [{ name: '东门岗亭', lat: 30, lng: 120, slots: [{ prefix: 'A', count: 2 }] }] },
+    };
+
+    it('有空闲格口 → 写入 A-01/A-02 并照常入厅', async () => {
+        const env = makeSlotEnv({ cfg });
+        const code = await env.svc.enterHallForHandover({ channelId: 1 } as any, 9, 'merchant_handover');
+        expect(code).toMatch(/^\d{4}$/);
+        expect(env.updates[0]).toMatchObject({ hallStatus: 'open', handoverSlot: 'A-01' });
+        // 占用口径：open 或「已抢未取（grabbed + assigned）」才占格口
+        expect(env.qb.andWhere.mock.calls.some((c: any[]) => String(c[0]).includes('deliveryStatus'))).toBe(true);
+
+        const env2 = makeSlotEnv({ cfg, occupied: ['A-01'] });
+        await env2.svc.enterHallForHandover({ channelId: 1 } as any, 9, 'merchant_handover');
+        expect(env2.updates[0]).toMatchObject({ handoverSlot: 'A-02' });
+    });
+
+    it('格口占满/未配置格口 → handoverSlot=null，不阻塞入厅', async () => {
+        const full = makeSlotEnv({ cfg, occupied: ['A-01', 'A-02'] });
+        await full.svc.enterHallForHandover({ channelId: 1 } as any, 9, 'merchant_handover');
+        expect(full.updates[0]).toMatchObject({ hallStatus: 'open', handoverSlot: null });
+
+        const none = makeSlotEnv({
+            cfg: { channelId: 1, handoverPoints: { R1: [{ name: '东门岗亭', lat: 30, lng: 120 }] } },
+        });
+        await none.svc.enterHallForHandover({ channelId: 1 } as any, 9, 'merchant_handover');
+        expect(none.updates[0]).toMatchObject({ hallStatus: 'open', handoverSlot: null });
+    });
+
+    it('历史脏格口配置（非数组）→ 不分配格口但照常入厅', async () => {
+        const dirty = makeSlotEnv({
+            cfg: { channelId: 1, handoverPoints: { R1: [{ name: '东门岗亭', lat: 30, lng: 120, slots: 'bad' }] } },
+        });
+        await dirty.svc.enterHallForHandover({ channelId: 1 } as any, 9, 'merchant_handover');
+        expect(dirty.updates[0]).toMatchObject({ hallStatus: 'open', handoverSlot: null });
+    });
+
+    it('非 R1/R2 订单不分配格口，且不查询占用', async () => {
+        const env = makeSlotEnv({
+            cfg,
+            order: {
+                id: 9,
+                code: 'S9',
+                customFields: { fulfillmentRoute: 'R3', handoverPointName: '东门岗亭' },
+            },
+        });
+        await env.svc.enterHallForHandover({ channelId: 1 } as any, 9, 'merchant_handover');
+        expect(env.updates[0]).toMatchObject({ hallStatus: 'open', handoverSlot: null });
+        expect(env.qb.getMany).not.toHaveBeenCalled();
     });
 });
 

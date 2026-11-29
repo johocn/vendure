@@ -95,7 +95,7 @@ export class RiderLedgerService {
             ),
             this.connection.rawConnection.query(
                 'SELECT e.id, e."orderId", o.code AS "orderCode", e."riderCustomerId", '
-                + 'e.amount, e.tip, e.status, e."createdAt" '
+                + 'e.amount, e.tip, e.bonus, e.status, e."createdAt" '
                 + `FROM rider_earning e LEFT JOIN "order" o ON o.id = e."orderId" WHERE ${whereSql} `
                 + 'ORDER BY e."createdAt" DESC, e.id DESC LIMIT $' + (params.length + 1)
                 + ' OFFSET $' + (params.length + 2),
@@ -114,6 +114,7 @@ export class RiderLedgerService {
                 riderName: nameOf.get(Number(r.riderCustomerId)) ?? '骑手',
                 amount: Number(r.amount ?? 0),
                 tip: Number(r.tip ?? 0),
+                bonus: Number(r.bonus ?? 0),
                 status: String(r.status ?? ''),
                 createdAt: r.createdAt,
             })),

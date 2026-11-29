@@ -54,13 +54,24 @@ export class CodCollectionService {
             .createQueryBuilder('p')
             .innerJoin('p.order', 'o')
             .where('o.id = :orderId', { orderId })
+            // 仅取 COD 支付：非 COD 授权支付不应触发「实收金额必填」，否则送达会被误拦
+            .andWhere('p.method = :code', { code: COD_PAYMENT_CODE })
             .getMany();
     }
 
     /** 是否还有待收 COD 支付（骑手送达前用于「实收金额必填」判定） */
     async requiresCash(ctx: RequestContext, orderId: ID | number): Promise<boolean> {
-        const payments = await this.codPayments(ctx, orderId);
-        return payments.some(p => p.state === 'Authorized');
+        return (await this.pendingCash(ctx, orderId)).required;
+    }
+
+    /** 待收 COD 金额（单位：分）：codPayments 已限定 COD 支付，这里只取仍为 Authorized 的待收笔 */
+    async pendingCash(
+        ctx: RequestContext,
+        orderId: ID | number,
+    ): Promise<{ required: boolean; amount: number }> {
+        const pending = (await this.codPayments(ctx, orderId)).filter(p => p.state === 'Authorized');
+        const amount = pending.reduce((sum, p) => sum + Math.round(Number(p.amount ?? 0)), 0);
+        return { required: pending.length > 0, amount };
     }
 
     /**

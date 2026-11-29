@@ -32,11 +32,15 @@ export class LiveCommissionService {
 
     /** 绑定直播间来源（下单前调用） */
     async setOrderLiveRoom(ctx: RequestContext, orderId: string, roomId: string): Promise<void> {
-        const repo = this.connection.getRepository(ctx, Order);
-        const order = await repo.findOne({ where: { id: orderId } as any });
-        if (!order) throw new Error('Order not found');
-        (order as any).customFields = { ...(order as any).customFields, liveRoomId: Number(roomId) };
-        await repo.save(order);
+        // 只写 liveRoomId：整实体 save 会把读到的全部 customFields 回写，
+        // 覆盖其它插件并发写入的字段（如支付后入厅的 hallStatus/deliveryPlan）
+        await this.connection
+            .getRepository(ctx, Order)
+            .createQueryBuilder()
+            .update(Order)
+            .set({ customFields: { liveRoomId: Number(roomId) } } as any)
+            .where('id = :id', { id: orderId })
+            .execute();
     }
 
     private async calculateLiveCommission(event: PaymentStateTransitionEvent): Promise<void> {

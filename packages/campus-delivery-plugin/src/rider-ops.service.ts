@@ -343,18 +343,40 @@ export class RiderOpsService {
                 where: { id: buildingId as any },
             });
         }
+        // 接力段位：R1/R2 第一段送交接点、第二段从交接点取货；handoverAt 由入厅时写入。
+        // 第二段判定以 handoverAt 为主、hallStatus=grabbed/delivered 兜底（历史单缺 handoverAt 时不至于导回店铺）。
+        const route = String(cf.fulfillmentRoute ?? '');
+        const isRelay = route === 'R1' || route === 'R2';
+        const hallStatus = String(cf.hallStatus ?? '');
+        const isSecondLeg = isRelay && (cf.handoverAt != null || hallStatus === 'grabbed' || hallStatus === 'delivered');
+        // 显式段位（1/2）：前端不再靠 handoverAt 推断，避免历史单缺字段被当成第一段导错方向
+        const leg = isSecondLeg ? 2 : 1;
+        const hoLat = cf.handoverPointLat != null ? Number(cf.handoverPointLat) : NaN;
+        const hoLng = cf.handoverPointLng != null ? Number(cf.handoverPointLng) : NaN;
+        // 多商户（p48）：优先读下单快照的店铺坐标，历史单/未快照单回退渠道兜底坐标
+        const snapStoreLat = cf.storeLat != null ? Number(cf.storeLat) : NaN;
+        const snapStoreLng = cf.storeLng != null ? Number(cf.storeLng) : NaN;
         return {
             orderId: order.id,
             orderCode: order.code,
-            storeName: String((order.channels ?? [])[0]?.code ?? ''),
-            storeAddress: cfg?.storeAddress ?? null,
-            storePhone: cfg?.storePhone ?? null,
-            storeLat: cfg?.storeLat ?? null,
-            storeLng: cfg?.storeLng ?? null,
+            // 店铺名前端按语言回退为「取货点」；快照为空时回退渠道兜底配置
+            storeId: cf.storeId ?? null,
+            storeName: cf.storeName ?? null,
+            storeAddress: cf.storeAddress ?? cfg?.storeAddress ?? null,
+            storePhone: cf.storePhone ?? cfg?.storePhone ?? null,
+            storeLat: Number.isFinite(snapStoreLat) ? snapStoreLat : (cfg?.storeLat ?? null),
+            storeLng: Number.isFinite(snapStoreLng) ? snapStoreLng : (cfg?.storeLng ?? null),
             buildingName: building?.name ?? null,
             buildingDetail: building?.detail ?? (cf.deliveryDetail ?? null),
             buildingLat: building?.lat ?? null,
             buildingLng: building?.lng ?? null,
+            fulfillmentRoute: route || null,
+            isSecondLeg,
+            leg,
+            handoverPointName: cf.handoverPointName ?? null,
+            handoverPointAddress: cf.handoverPointAddress ?? null,
+            handoverPointLat: Number.isFinite(hoLat) ? hoLat : null,
+            handoverPointLng: Number.isFinite(hoLng) ? hoLng : null,
             campusZone: cf.campusZone ?? null,
             note: cf.note ?? null,
             deliveryStatus: cf.deliveryStatus ?? null,

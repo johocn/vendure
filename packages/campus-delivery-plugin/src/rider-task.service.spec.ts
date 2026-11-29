@@ -29,8 +29,9 @@ function make(order: any, cfg: any = { riderCommissionRate: 100 }, feishu?: any,
         // deliver 原子认领（RETURNING id）：TypeORM PG query 返回 [rows, fields]
         rawConnection: { query: rawQuery },
     } as any;
-    // 构造参数次序：connection / rider / credit / hall / notify / privacy / feishu（第 7 位才是飞书）/ dedupe
-    return { svc: new RiderTaskService(conn, riderSvc, { adjust: vi.fn().mockResolvedValue(102) } as any, { backToHall: vi.fn() } as any, { user: vi.fn() } as any, { resolve: vi.fn() } as any, feishu, dedupe), repo, saved, rawQuery, feishu };
+    // 构造参数次序：connection / rider / credit / hall / notify / privacy / thirdParty / feishu / dedupe
+    const thirdParty = { completeFirstLeg: vi.fn().mockResolvedValue(undefined) } as any;
+    return { svc: new RiderTaskService(conn, riderSvc, { adjust: vi.fn().mockResolvedValue(102) } as any, { backToHall: vi.fn() } as any, { user: vi.fn() } as any, { resolve: vi.fn() } as any, thirdParty, feishu, dedupe), repo, saved, rawQuery, feishu };
 }
 
 const assigned = {
@@ -48,7 +49,46 @@ describe('RiderTaskService', () => {
         await svc.start({ channelId: 1 } as any, 10 as any);
         expect(rawQuery).toHaveBeenCalledTimes(1);
         expect(rawQuery.mock.calls[0][0]).toContain('"customFieldsDeliverystatus"');
-        expect(rawQuery.mock.calls[0][1]).toEqual(['in_progress', 10, 'assigned', '9', 'grabbed']);
+        // 末尾两列为 P0-6 分段计时（无 handoverAt 时等待时长/迟到归因均为 null），再后两列为 P1-6 取货取证
+        expect(rawQuery.mock.calls[0][1]).toEqual(['in_progress', 10, 'assigned', '9', 'grabbed', null, null, null, null]);
+    });
+    it('争议/滞留单未拍照 → 拒绝取货（P1-6）', async () => {
+        const relay = { ...assigned, customFields: { ...assigned.customFields, relayStaleLevel: 2 } };
+        const { svc, rawQuery } = make(relay);
+        await expect(svc.start({ channelId: 1 } as any, 10 as any)).rejects.toThrow('取货需拍照存证');
+        expect(rawQuery).not.toHaveBeenCalled();
+    });
+    it('争议单拍照取货 → 写入取货照片与时间', async () => {
+        const relay = { ...assigned, customFields: { ...assigned.customFields, exceptionReportedAt: new Date() } };
+        const { svc, rawQuery } = make(relay);
+        await svc.start({ channelId: 1 } as any, 10 as any, undefined, ['/static/p.jpg']);
+        const args = rawQuery.mock.calls[0][1];
+        expect(args[7]).toBe('/static/p.jpg');
+        expect(args[8]).toBeInstanceOf(Date);
+    });
+    it('滞留 1 档（未达争议阈值）→ 不强制拍照', async () => {
+        const relay = { ...assigned, customFields: { ...assigned.customFields, relayStaleLevel: 1 } };
+        const { svc, rawQuery } = make(relay);
+        await svc.start({ channelId: 1 } as any, 10 as any);
+        expect(rawQuery.mock.calls[0][1][7]).toBeNull();
+        expect(rawQuery.mock.calls[0][1][8]).toBeNull();
+    });
+    it('接力取货写入交接等待秒数与归因（P0-6）', async () => {
+        const relay = {
+            ...assigned,
+            customFields: {
+                ...assigned.customFields,
+                handoverCode: '1234',
+                handoverCodeAt: new Date(),
+                // 货到 12 分钟仍未取 → 归因 handover_wait
+                handoverAt: new Date(Date.now() - 12 * 60_000),
+            },
+        };
+        const { svc, rawQuery } = make(relay);
+        await svc.start({ channelId: 1 } as any, 10 as any, '1234');
+        const args = rawQuery.mock.calls[0][1];
+        expect(args[5]).toBeGreaterThanOrEqual(12 * 60);
+        expect(args[6]).toBe('handover_wait');
     });
     it('接力单交接码正确 → 可开始配送', async () => {
         const relay = { ...assigned, customFields: { ...assigned.customFields, handoverCode: '1234' } };
@@ -158,7 +198,7 @@ describe('RiderTaskService', () => {
         expect(rawQuery.mock.calls[0][0]).toContain('"customFieldsHallstatus"');
         expect(rawQuery.mock.calls[0][1]).toEqual([
             'delivered', expect.any(Date), 'delivered', JSON.stringify(['p1']), null, 400, 10, 'in_progress',
-            '9', 'grabbed',
+            '9', ['grabbed'], null,
         ]);
         expect(rawQuery.mock.calls[1][0]).toContain('UPDATE rider_earning');
         expect(rawQuery.mock.calls[1][1]).toEqual(['crediting', 501, 'pending']);
@@ -187,6 +227,24 @@ describe('RiderTaskService', () => {
         const { svc, saved } = make(inProg, { riderCommissionRate: 80 });
         await svc.deliver({ channelId: 1 } as any, 10 as any, ['p1']);
         expect(saved[0].amount).toBe(320);
+    });
+    it('P3-1 骑手激励：高峰时段奖计入分成并落 bonus/bonusNote', async () => {
+        const inProg = { ...assigned, customFields: { ...assigned.customFields, deliveryStatus: 'in_progress' } };
+        const { svc, saved, rawQuery } = make(inProg, {
+            riderCommissionRate: 100,
+            riderIncentive: {
+                enabled: true,
+                peak: { windows: [{ start: '00:00', end: '23:59' }], bonusPerOrder: 100 },
+            },
+        });
+        // 第 1 次：当日完成单数统计；第 2 次：送达终态 CAS；第 3 次：分成行认领
+        rawQuery.mockResolvedValueOnce([[{ c: 0 }], []]);
+        await svc.deliver({ channelId: 1 } as any, 10 as any, ['p1']);
+        expect(rawQuery).toHaveBeenCalledTimes(3);
+        expect(String(rawQuery.mock.calls[0][0])).toContain('count(*)::int');
+        expect(saved[0].amount).toBe(500); // 400 基础 + 100 高峰奖
+        expect(saved[0].bonus).toBe(100);
+        expect(saved[0].bonusNote).toContain('高峰时段奖');
     });
     it('小费未实际收取（无 surcharge）→ 分成只按运费计，tip 记 0（防分成虚高）', async () => {
         // customFields.tip=100 但小费 surcharge 未落库（errand 写入失败）：不得按 cf.tip 多发分成
@@ -268,6 +326,177 @@ describe('RiderTaskService', () => {
         rawQuery.mockResolvedValueOnce([[], []]);
         await expect(svc.reportException({ channelId: 1 } as any, 10 as any, 'food_spilled', ['p1']))
             .rejects.toThrow('订单已被取消或改派');
+    });
+    it('P1-6 交接争议类型 handover_lost/handover_wrong 可上报，未知类型拒绝', async () => {
+        const inProg = { ...assigned, customFields: { ...assigned.customFields, deliveryStatus: 'in_progress' } };
+        const { svc, rawQuery } = make(inProg);
+        await svc.reportException({ channelId: 1 } as any, 10 as any, 'handover_lost', ['p1'], '交接点丢餐');
+        expect(rawQuery.mock.calls[0][1][1]).toBe('handover_lost');
+        await svc.reportException({ channelId: 1 } as any, 10 as any, 'handover_wrong', ['p1'], '错拿他单');
+        expect(rawQuery.mock.calls[1][1][1]).toBe('handover_wrong');
+        await expect(svc.reportException({ channelId: 1 } as any, 10 as any, 'hack_type', ['p1']))
+            .rejects.toThrow('异常类型不合法');
+    });
+});
+
+describe('RiderTaskService.batchStart（P1-3 同交接点批量取货）', () => {
+    const base = (id: number, point: string, code = '1234') => ({
+        id,
+        code: `A${id}`,
+        shipping: 300,
+        surcharges: [],
+        customFields: {
+            deliveryStaffId: '9',
+            deliveryStatus: 'assigned',
+            handoverPointName: point,
+            handoverCode: code,
+            handoverCodeAt: new Date(),
+        },
+    });
+    function makeBatch(orders: any[]) {
+        const riderSvc = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) };
+        const repo = {
+            findOne: vi.fn().mockImplementation((opts: any) => {
+                const id = Number(opts?.where?.id);
+                return Promise.resolve(orders.find(o => Number(o.id) === id) ?? null);
+            }),
+            update: vi.fn().mockResolvedValue({}),
+            save: vi.fn(),
+        };
+        const rawQuery = vi.fn().mockResolvedValue([[{ id: 1 }], []]);
+        const conn = { getRepository: () => repo, rawConnection: { query: rawQuery } } as any;
+        const svc = new RiderTaskService(
+            conn,
+            riderSvc as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+        );
+        return { svc, rawQuery };
+    }
+    const ctx = { channelId: 1 } as any;
+
+    it('同交接点多单 → 逐单校验交接码并全部开始取货', async () => {
+        const { svc, rawQuery } = makeBatch([base(1, '东门'), base(2, '东门')]);
+        const res = await svc.batchStart(ctx, [
+            { orderId: 1 as any, code: '1234' },
+            { orderId: 2 as any, code: '1234' },
+        ]);
+        expect(res.map(r => r.ok)).toEqual([true, true]);
+        expect(rawQuery).toHaveBeenCalledTimes(2);
+    });
+
+    it('某单交接码错误 → 该单失败，其余单不受影响', async () => {
+        const { svc } = makeBatch([base(1, '东门'), base(2, '东门', '5678')]);
+        const res = await svc.batchStart(ctx, [
+            { orderId: 1 as any, code: '1234' },
+            { orderId: 2 as any, code: '0000' },
+        ]);
+        expect(res[0].ok).toBe(true);
+        expect(res[1].ok).toBe(false);
+        expect(res[1].message).toContain('交接码不正确');
+    });
+
+    it('跨交接点批量 → 整批拒绝', async () => {
+        const { svc } = makeBatch([base(1, '东门'), base(2, '西门')]);
+        await expect(svc.batchStart(ctx, [
+            { orderId: 1 as any, code: '1234' },
+            { orderId: 2 as any, code: '1234' },
+        ])).rejects.toThrow('仅支持同一交接点');
+    });
+
+    it('空批次/超过 10 单 → 拒绝', async () => {
+        const { svc } = makeBatch([base(1, '东门')]);
+        await expect(svc.batchStart(ctx, [])).rejects.toThrow('请选择');
+        await expect(svc.batchStart(ctx, Array.from({ length: 11 }, () => ({ orderId: 1 as any }))))
+            .rejects.toThrow('最多批量取货 10 单');
+    });
+
+    it('P1-6 批量取货遇争议单：缺照片的单失败，普通单照常成功', async () => {
+        const disputed = base(2, '东门');
+        disputed.customFields = { ...disputed.customFields, relayStaleLevel: 2 };
+        const { svc } = makeBatch([base(1, '东门'), disputed]);
+        const res = await svc.batchStart(ctx, [
+            { orderId: 1 as any, code: '1234' },
+            { orderId: 2 as any, code: '1234' },
+        ]);
+        expect(res[0].ok).toBe(true);
+        expect(res[1].ok).toBe(false);
+        expect(res[1].message).toContain('取货需拍照存证');
+    });
+});
+
+describe('RiderTaskService.orderRider 接力动态 ETA（P1-5）', () => {
+    function makeRiderEnv(cf: any) {
+        const conn = {
+            getRepository: (_ctx: any, ent: any) => {
+                const name = ent?.name;
+                if (name === 'Customer') {
+                    return { findOne: vi.fn().mockResolvedValue({ id: 9, customFields: { riderRealName: '张骑手', riderCredit: 98 } }) };
+                }
+                if (name === 'CampusBuilding') {
+                    return { findOne: vi.fn().mockResolvedValue({ id: 3, name: '1号楼', detail: '东侧', lat: 30.001, lng: 120.001 }) };
+                }
+                return {
+                    findOne: vi.fn().mockResolvedValue({
+                        id: 10, code: 'A1', customer: { user: { id: 7 } }, customFields: cf,
+                    }),
+                };
+            },
+        } as any;
+        return new RiderTaskService(conn, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    }
+    const ctx = { channelId: 1, activeUserId: 7 } as any;
+
+    it('已派单未取货：里程含「骑手→交接点 + 交接点→楼栋」，ETA 加交接等待', async () => {
+        const svc = makeRiderEnv({
+            deliveryStaffId: '9',
+            deliveryStatus: 'assigned',
+            fulfillmentRoute: 'R1',
+            buildingId: '3',
+            riderLat: 30.000,
+            riderLng: 120.000,
+            handoverPointLat: 30.0005,
+            handoverPointLng: 120.0005,
+        });
+        const res: any = await svc.orderRider(ctx, 10 as any);
+        expect(res.relayStage).toBe('to_handover');
+        expect(res.distanceMeters).toBeGreaterThan(100);
+        // 140m / 4.2m/s ≈ 1min + 3min 交接等待
+        expect(res.etaMinutes).toBeGreaterThanOrEqual(4);
+    });
+
+    it('已取货 → 直接按骑手到楼栋计算，stage=to_user', async () => {
+        const svc = makeRiderEnv({
+            deliveryStaffId: '9',
+            deliveryStatus: 'in_progress',
+            fulfillmentRoute: 'R1',
+            pickedUpAt: new Date(),
+            buildingId: '3',
+            riderLat: 30.000,
+            riderLng: 120.000,
+            handoverPointLat: 30.0005,
+            handoverPointLng: 120.0005,
+        });
+        const res: any = await svc.orderRider(ctx, 10 as any);
+        expect(res.relayStage).toBe('to_user');
+    });
+
+    it('缺交接点快照坐标 → 退化为骑手→楼栋 ETA（stage=to_user）', async () => {
+        const svc = makeRiderEnv({
+            deliveryStaffId: '9',
+            deliveryStatus: 'assigned',
+            fulfillmentRoute: 'R2',
+            buildingId: '3',
+            riderLat: 30.000,
+            riderLng: 120.000,
+        });
+        const res: any = await svc.orderRider(ctx, 10 as any);
+        expect(res.relayStage).toBe('to_user');
+        expect(res.etaMinutes).toBeGreaterThan(0);
+        expect(res.distanceMeters).toBeGreaterThan(100);
     });
 });
 
@@ -374,5 +603,35 @@ describe('RiderTaskService A3：骑手重发交接码', () => {
         const { svc } = make(other, undefined, undefined, dedupe);
         await expect(svc.resendHandoverCode({ channelId: 1 } as any, 10 as any)).rejects.toThrow();
         expect(dedupe.incr).not.toHaveBeenCalled();
+    });
+
+    it('myTasks：缺 seq 且 ≥2 在途单时规划一次并回写，按取送序号排序', async () => {
+        const o1 = { id: 1, customFields: { deliveryStatus: 'assigned' } };
+        const o2 = { id: 2, customFields: { deliveryStatus: 'in_progress' } };
+        const qb: any = {};
+        for (const m of ['leftJoin', 'where', 'andWhere', 'orderBy', 'addOrderBy']) {
+            qb[m] = vi.fn(() => qb);
+        }
+        qb.getMany = vi.fn().mockResolvedValue([o1, o2]);
+        const conn: any = { getRepository: () => ({ createQueryBuilder: () => qb }) };
+        const riderSvc: any = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) };
+        const routePlan: any = { planForRider: vi.fn().mockResolvedValue({ stops: [] }) };
+        const svc = new RiderTaskService(
+            conn, riderSvc, {} as any, {} as any, {} as any, {} as any, {} as any,
+            undefined, undefined, undefined, undefined, routePlan,
+        );
+
+        const list = await svc.myTasks({ channelId: 1 } as any);
+        expect(list).toHaveLength(2);
+        expect(routePlan.planForRider).toHaveBeenCalledTimes(1);
+        expect(routePlan.planForRider.mock.calls[0][1]).toEqual({ orderIds: [1, 2] });
+        const orderSql = [...qb.orderBy.mock.calls, ...qb.addOrderBy.mock.calls]
+            .map((c: any[]) => String(c[0])).join('\n');
+        expect(orderSql).toContain('pickupSeq');
+        expect(orderSql).toContain('dropoffSeq');
+
+        // 60s 限频：同一实例再次进入不重复规划（避免轮询打导航/地图接口）
+        await svc.myTasks({ channelId: 1 } as any);
+        expect(routePlan.planForRider).toHaveBeenCalledTimes(1);
     });
 });

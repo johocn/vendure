@@ -325,4 +325,22 @@ describe('CampusConfigService.updateConfig 字段白名单（P2）', () => {
         } as any);
         expect(repo.save).toHaveBeenCalled();
     });
+
+    it('交接点格口（P1）：非法结构拒绝，合法配置归一后落库', async () => {
+        const { svc, repo } = makeEnv();
+        await expect(svc.updateConfig(ctx, {
+            handoverPoints: { R1: [{ name: '南门', lat: 30, lng: 120, slots: 'A' }] },
+        } as any)).rejects.toThrow('格口配置不合法');
+        await expect(svc.updateConfig(ctx, {
+            handoverPoints: { R1: [{ name: '南门', lat: 30, lng: 120, slots: [{ prefix: 'A', count: 0 }] }] },
+        } as any)).rejects.toThrow('格口配置不合法');
+        expect(repo.save).not.toHaveBeenCalled();
+
+        await svc.updateConfig(ctx, {
+            handoverPoints: { R1: [{ name: '南门', lat: 30, lng: 120, slots: [{ prefix: ' a ', count: 4 }] }] },
+        } as any);
+        expect(repo.save).toHaveBeenCalledWith(expect.objectContaining({
+            handoverPoints: { R1: [{ name: '南门', lat: 30, lng: 120, slots: [{ prefix: 'A', count: 4 }] }] },
+        }));
+    });
 });
