@@ -140,6 +140,40 @@ export const tenantChannelCustomFields: CustomFields = {
             label: [{ languageCode: LanguageCode.zh_Hans, value: '官方自营' }],
         },
         {
+            name: 'showTenantSwitch',
+            type: 'boolean',
+            defaultValue: false,
+            nullable: false,
+            public: true,
+            label: [
+                { languageCode: LanguageCode.zh_Hans, value: '显示顶部店铺切换' },
+                { languageCode: LanguageCode.en, value: 'Show Tenant Switcher' },
+            ],
+            description: [
+                {
+                    languageCode: LanguageCode.zh_Hans,
+                    value: '关闭后店铺首页不显示顶部租户切换条（默认关闭）',
+                },
+            ],
+        },
+        {
+            name: 'showDiyGallery',
+            type: 'boolean',
+            defaultValue: false,
+            nullable: false,
+            public: true,
+            label: [
+                { languageCode: LanguageCode.zh_Hans, value: '显示作品广场入口' },
+                { languageCode: LanguageCode.en, value: 'Show DIY Gallery Entry' },
+            ],
+            description: [
+                {
+                    languageCode: LanguageCode.zh_Hans,
+                    value: '关闭后店铺首页不显示作品广场入口；页面本身仍可通过链接访问（默认关闭）',
+                },
+            ],
+        },
+        {
             name: 'shopName',
             type: 'string',
             nullable: true,

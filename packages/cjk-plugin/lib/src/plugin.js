@@ -1359,6 +1359,10 @@ exports.CjkPlugin = CjkPlugin = CjkPlugin_1 = __decorate([
                     storefrontMode: String
                     storefrontHomeLayout: String
                     couponFloorGroups: String
+                    # 平台店铺名片（批量维护）：评分 / 营业时间 / 起送价（分，null=清除）
+                    rating: Float
+                    businessHours: String
+                    minOrderAmount: Int
                     # 运营设置（service 已支持落库，此处补齐声明；均为可空局部更新）
                     firstBuyDiscount: Int
                     # couponCampaign 以 JSON 字符串存储（Channel customFields 为 string(4096)）
@@ -2478,6 +2482,8 @@ exports.CjkPlugin = CjkPlugin = CjkPlugin_1 = __decorate([
                     shopContent: String
                     displayTemplate: String
                     themeId: String
+                    showTenantSwitch: Boolean
+                    showDiyGallery: Boolean
                 }
                 extend type Query {
                     resolveChannelByCode(code: String!): ChannelResolveResult
@@ -2491,9 +2497,50 @@ exports.CjkPlugin = CjkPlugin = CjkPlugin_1 = __decorate([
                     isOfficial: Boolean!
                     isDefault: Boolean!
                     industryType: String
+                    industryGroup: String!
+                    logo: String
+                    rating: Float
+                    businessHours: String
+                    geo: ShopGeo
+                    businessStatus: String
+                    minPrice: Float
+                    topProducts: [PlatformTopProduct!]!
+                }
+                type PlatformTopProduct {
+                    id: ID!
+                    name: String!
+                    slug: String!
+                    image: String
+                    price: Float!
+                    sales: Int!
+                }
+                type PlatformHotProduct {
+                    id: ID!
+                    name: String!
+                    slug: String!
+                    image: String
+                    price: Float!
+                    sales: Int!
+                    shopCode: String!
+                    shopName: String!
+                }
+                type ShopGeo {
+                    lat: Float!
+                    lng: Float!
+                }
+                type ShopDiscoveryResult {
+                    items: [ShopChannel!]!
+                    totalItems: Int!
+                    page: Int!
+                    pageSize: Int!
                 }
                 extend type Query {
                     shopChannels: [ShopChannel!]!
+                    shopDiscovery(group: String, industry: String, keyword: String, sort: String, page: Int, pageSize: Int, minRating: Float, priceMin: Float, priceMax: Float): ShopDiscoveryResult!
+                    platformHotProducts(limit: Int): [PlatformHotProduct!]!
+                    platformSearchProducts(keyword: String!, group: String, industry: String, limit: Int): [PlatformHotProduct!]!
+                    platformShopHotProducts(limit: Int): [PlatformTopProduct!]!
+                    similarShops(limit: Int): [ShopChannel!]!
                 }
 
                 type DistrictNode {

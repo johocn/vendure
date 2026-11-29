@@ -142,6 +142,40 @@ exports.tenantChannelCustomFields = {
             label: [{ languageCode: core_1.LanguageCode.zh_Hans, value: '官方自营' }],
         },
         {
+            name: 'showTenantSwitch',
+            type: 'boolean',
+            defaultValue: false,
+            nullable: false,
+            public: true,
+            label: [
+                { languageCode: core_1.LanguageCode.zh_Hans, value: '显示顶部店铺切换' },
+                { languageCode: core_1.LanguageCode.en, value: 'Show Tenant Switcher' },
+            ],
+            description: [
+                {
+                    languageCode: core_1.LanguageCode.zh_Hans,
+                    value: '关闭后店铺首页不显示顶部租户切换条（默认关闭）',
+                },
+            ],
+        },
+        {
+            name: 'showDiyGallery',
+            type: 'boolean',
+            defaultValue: false,
+            nullable: false,
+            public: true,
+            label: [
+                { languageCode: core_1.LanguageCode.zh_Hans, value: '显示作品广场入口' },
+                { languageCode: core_1.LanguageCode.en, value: 'Show DIY Gallery Entry' },
+            ],
+            description: [
+                {
+                    languageCode: core_1.LanguageCode.zh_Hans,
+                    value: '关闭后店铺首页不显示作品广场入口；页面本身仍可通过链接访问（默认关闭）',
+                },
+            ],
+        },
+        {
             name: 'shopName',
             type: 'string',
             nullable: true,
@@ -191,6 +225,35 @@ exports.tenantChannelCustomFields = {
             description: [
                 { languageCode: core_1.LanguageCode.zh_Hans, value: '首页/分享卡默认描述，未设置时前端回退默认话术' },
                 { languageCode: core_1.LanguageCode.en, value: 'Default share description text' },
+            ],
+        },
+        {
+            name: 'rating',
+            type: 'float',
+            nullable: true,
+            label: [
+                { languageCode: core_1.LanguageCode.zh_Hans, value: '店铺评分' },
+                { languageCode: core_1.LanguageCode.en, value: 'Shop Rating' },
+            ],
+            description: [
+                { languageCode: core_1.LanguageCode.zh_Hans, value: '0-5 分，留空则平台不展示评分' },
+                { languageCode: core_1.LanguageCode.en, value: '0-5 score; hidden when empty' },
+            ],
+        },
+        {
+            name: 'businessHours',
+            type: 'string',
+            nullable: true,
+            label: [
+                { languageCode: core_1.LanguageCode.zh_Hans, value: '营业时间' },
+                { languageCode: core_1.LanguageCode.en, value: 'Business Hours' },
+            ],
+            description: [
+                {
+                    languageCode: core_1.LanguageCode.zh_Hans,
+                    value: '如 09:00-21:00（支持跨天 18:00-02:00）；平台店铺卡片展示，留空不展示',
+                },
+                { languageCode: core_1.LanguageCode.en, value: 'e.g. 09:00-21:00; shown on platform shop cards' },
             ],
         },
         {
@@ -398,6 +461,7 @@ exports.tenantChannelCustomFields = {
                 { value: 'fresh', label: [{ languageCode: core_1.LanguageCode.zh_Hans, value: '生鲜果蔬' }, { languageCode: core_1.LanguageCode.en, value: 'Fresh' }] },
                 { value: 'service', label: [{ languageCode: core_1.LanguageCode.zh_Hans, value: '生活服务' }, { languageCode: core_1.LanguageCode.en, value: 'Services' }] },
                 { value: 'hotel', label: [{ languageCode: core_1.LanguageCode.zh_Hans, value: '酒店民宿' }, { languageCode: core_1.LanguageCode.en, value: 'Hotel' }] },
+                { value: 'entertainment', label: [{ languageCode: core_1.LanguageCode.zh_Hans, value: '休闲娱乐' }, { languageCode: core_1.LanguageCode.en, value: 'Entertainment' }] },
                 { value: 'beauty', label: [{ languageCode: core_1.LanguageCode.zh_Hans, value: '美容美发' }, { languageCode: core_1.LanguageCode.en, value: 'Beauty' }] },
                 { value: 'education', label: [{ languageCode: core_1.LanguageCode.zh_Hans, value: '教培' }, { languageCode: core_1.LanguageCode.en, value: 'Education' }] },
                 { value: 'other', label: [{ languageCode: core_1.LanguageCode.zh_Hans, value: '其他' }, { languageCode: core_1.LanguageCode.en, value: 'Other' }] },

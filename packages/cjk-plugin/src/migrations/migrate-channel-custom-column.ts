@@ -105,6 +105,31 @@ export class ChannelCustomColumnMigration implements OnApplicationBootstrap {
                         }),
                     );
                 }
+                // 首页 UI 显隐开关：默认 false（隐藏），后台可按租户放开
+                const SHOW_TENANT_SWITCH_COL = 'customFieldsShowtenantswitch';
+                if (!(await queryRunner.hasColumn(tableName, SHOW_TENANT_SWITCH_COL))) {
+                    await queryRunner.addColumn(
+                        tableName,
+                        new TableColumn({
+                            name: SHOW_TENANT_SWITCH_COL,
+                            type: 'boolean',
+                            isNullable: false,
+                            default: false,
+                        }),
+                    );
+                }
+                const SHOW_DIY_GALLERY_COL = 'customFieldsShowdiygallery';
+                if (!(await queryRunner.hasColumn(tableName, SHOW_DIY_GALLERY_COL))) {
+                    await queryRunner.addColumn(
+                        tableName,
+                        new TableColumn({
+                            name: SHOW_DIY_GALLERY_COL,
+                            type: 'boolean',
+                            isNullable: false,
+                            default: false,
+                        }),
+                    );
+                }
 
                 // 商品「首页推荐」字段（平台首页店铺卡推荐位，生产 DB_SYNC=0 时补列）
                 const productTable = this.connection.getMetadata('Product').tableName;

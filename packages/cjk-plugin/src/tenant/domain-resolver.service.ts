@@ -18,6 +18,10 @@ export interface ChannelResolveResult {
         shopContent: string | null;
         displayTemplate: string | null;
         themeId: string | null;
+        /** 首页顶部店铺切换开关（默认 false = 隐藏） */
+        showTenantSwitch: boolean;
+        /** 首页作品广场入口开关（默认 false = 隐藏） */
+        showDiyGallery: boolean;
     };
 }
 
@@ -182,6 +186,8 @@ export class DomainResolverService {
                 shopContent: cf.shopContent ?? null,
                 displayTemplate: cf.displayTemplate ?? null,
                 themeId: cf.themeId ?? null,
+                showTenantSwitch: cf.showTenantSwitch === true,
+                showDiyGallery: cf.showDiyGallery === true,
             },
         };
     }

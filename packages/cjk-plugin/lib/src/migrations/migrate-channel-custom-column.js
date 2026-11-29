@@ -71,6 +71,72 @@ let ChannelCustomColumnMigration = class ChannelCustomColumnMigration {
                         isNullable: true,
                     }));
                 }
+                // rating 店铺评分（0-5，平台首页/分类页展示，留空不展示）
+                const RATING_COL = 'customFieldsRating';
+                if (!(await queryRunner.hasColumn(tableName, RATING_COL))) {
+                    await queryRunner.addColumn(tableName, new typeorm_2.TableColumn({
+                        name: RATING_COL,
+                        type: 'float',
+                        isNullable: true,
+                    }));
+                }
+                // businessHours 营业时间（如 09:00-21:00，平台店铺卡片展示）
+                const BUSINESS_HOURS_COL = 'customFieldsBusinesshours';
+                if (!(await queryRunner.hasColumn(tableName, BUSINESS_HOURS_COL))) {
+                    await queryRunner.addColumn(tableName, new typeorm_2.TableColumn({
+                        name: BUSINESS_HOURS_COL,
+                        type: 'varchar(255)',
+                        isNullable: true,
+                    }));
+                }
+                // minOrderAmount 起送价（分）：字段早已声明，生产 DB_SYNC=0 时需确保列存在
+                const MIN_ORDER_COL = 'customFieldsMinorderamount';
+                if (!(await queryRunner.hasColumn(tableName, MIN_ORDER_COL))) {
+                    await queryRunner.addColumn(tableName, new typeorm_2.TableColumn({
+                        name: MIN_ORDER_COL,
+                        type: 'int',
+                        isNullable: true,
+                    }));
+                }
+                // 首页 UI 显隐开关：默认 false（隐藏），后台可按租户放开
+                const SHOW_TENANT_SWITCH_COL = 'customFieldsShowtenantswitch';
+                if (!(await queryRunner.hasColumn(tableName, SHOW_TENANT_SWITCH_COL))) {
+                    await queryRunner.addColumn(tableName, new typeorm_2.TableColumn({
+                        name: SHOW_TENANT_SWITCH_COL,
+                        type: 'boolean',
+                        isNullable: false,
+                        default: false,
+                    }));
+                }
+                const SHOW_DIY_GALLERY_COL = 'customFieldsShowdiygallery';
+                if (!(await queryRunner.hasColumn(tableName, SHOW_DIY_GALLERY_COL))) {
+                    await queryRunner.addColumn(tableName, new typeorm_2.TableColumn({
+                        name: SHOW_DIY_GALLERY_COL,
+                        type: 'boolean',
+                        isNullable: false,
+                        default: false,
+                    }));
+                }
+                // 商品「首页推荐」字段（平台首页店铺卡推荐位，生产 DB_SYNC=0 时补列）
+                const productTable = this.connection.getMetadata('Product').tableName;
+                const PRODUCT_RECOMMEND_COL = 'customFieldsHomerecommend';
+                if (!(await queryRunner.hasColumn(productTable, PRODUCT_RECOMMEND_COL))) {
+                    await queryRunner.addColumn(productTable, new typeorm_2.TableColumn({
+                        name: PRODUCT_RECOMMEND_COL,
+                        type: 'boolean',
+                        isNullable: false,
+                        default: false,
+                    }));
+                }
+                const PRODUCT_RECOMMEND_SORT_COL = 'customFieldsHomerecommendsort';
+                if (!(await queryRunner.hasColumn(productTable, PRODUCT_RECOMMEND_SORT_COL))) {
+                    await queryRunner.addColumn(productTable, new typeorm_2.TableColumn({
+                        name: PRODUCT_RECOMMEND_SORT_COL,
+                        type: 'int',
+                        isNullable: false,
+                        default: 0,
+                    }));
+                }
             }
             finally {
                 await queryRunner.release();

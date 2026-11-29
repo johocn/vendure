@@ -2215,6 +2215,8 @@ function mergeCustomFields<T extends { name: string }>(
                     shopContent: String
                     displayTemplate: String
                     themeId: String
+                    showTenantSwitch: Boolean
+                    showDiyGallery: Boolean
                 }
                 extend type Query {
                     resolveChannelByCode(code: String!): ChannelResolveResult
