@@ -55,14 +55,14 @@
 #### F6 R2 回落 `pending_dispatch` 的计时锚错位，重推窗口失效
 - 证据：`dispatch-job.service.ts:644` 取 `assignedAt ?? thirdPartyDispatchAt ?? hallEnteredAt`；R2 回落只写 `thirdPartyDispatchAt`（`:737-743`）；而 `assignedAt` 在出餐时已写入（`merchant-admin.service.ts:2044`）。
 - 触发：R2 外部推送超时 → 回落 `pending_dispatch` 准备重推。
-- 影响：下一轮仍用更早的 `assignedAt` 判定，立刻再次超时转 `open`（传信者直送），「换一家外部运力重推」窗口形同虚设。
+- 影响：下一轮仍用更早的 `assignedAt` 判定，立刻再次超时转 `open`（拾光传信者直送），「换一家外部运力重推」窗口形同虚设。
 - 修复：回落时把 `assignedAt` 置空，或计时统一取 `max(assignedAt, thirdPartyDispatchAt)`；补 R2 回落后的下一轮用例。
 
-#### F7 骑手已取货（in_progress）无任何自动出口
+#### F7 拾光传信者已取货（in_progress）无任何自动出口
 - 证据：`dispatch-job.service.ts:241` 只处理 `deliveryStatus==='assigned'`；`dispatch-admin.service.ts:187-197` 对 `in_progress` 只生成 SLA 告警，不改变状态。
-- 触发：骑手取货后失联、不送达、不报异常。
-- 影响：订单永久占用该骑手与单量，只能人工处置。
-- 修复：`in_progress` 超 `inProgressSlaMinutes` 先告警；超 2×SLA 自动标 `exception` 并进入运营异常队列（不建议自动回厅，餐已在骑手手上）。
+- 触发：拾光传信者取货后失联、不送达、不报异常。
+- 影响：订单永久占用该拾光传信者与单量，只能人工处置。
+- 修复：`in_progress` 超 `inProgressSlaMinutes` 先告警；超 2×SLA 自动标 `exception` 并进入运营异常队列（不建议自动回厅，餐已在拾光传信者手上）。
 
 #### F8 卡片退款/发券按钮只要求「操作员」
 - 证据：`feishu/feishu.command.service.ts:302-314`；`refund_all/refund_diff/coupon` 在 `:383-398` 执行。文本指令中「拒单/开关店」要求 owner（`:93-106`），资金动作反而只要 operator。
@@ -99,10 +99,10 @@
 - 证据：`dispatch-job.service.ts:392、:416` 要求 `hallEnteredAt` 存在；历史/外部写入的空值单永不强派、永不自动退款。
 - 修复：回退 `createdAt`。
 
-#### F15 交接码可被骑手自助读取，且无过期/限错
-- 证据：`rider-task.service.ts:275-280` 把交接码返回给本单骑手；`hall.service.ts:272` 写入 `handoverCodeAt` 但无过期校验；`merchant-admin.service.ts:7297` 输出到商家端；`hall.service.ts:285` 明文日志。
-- 说明：这是为避免「骑手取不到码卡在 grabbed」而做的产品取舍，但当前防丢餐校验基本失效。
-- 修复（需产品确认）：加 10 分钟 TTL、5 次错误锁定、日志脱敏；若坚持对骑手可见，则明确只作为「交接凭证展示」，不承担防作弊职责。
+#### F15 交接码可被拾光传信者自助读取，且无过期/限错
+- 证据：`rider-task.service.ts:275-280` 把交接码返回给本单拾光传信者；`hall.service.ts:272` 写入 `handoverCodeAt` 但无过期校验；`merchant-admin.service.ts:7297` 输出到商家端；`hall.service.ts:285` 明文日志。
+- 说明：这是为避免「拾光传信者取不到码卡在 grabbed」而做的产品取舍，但当前防丢餐校验基本失效。
+- 修复（需产品确认）：加 10 分钟 TTL、5 次错误锁定、日志脱敏；若坚持对拾光传信者可见，则明确只作为「交接凭证展示」，不承担防作弊职责。
 
 #### F16 `FEISHU_CHAT_MAP` 中 `channel:'*'` 隐式升级平台权限
 - 证据：`feishu/feishu.config.ts:53-56`。
@@ -138,7 +138,7 @@
 - 状态并发：入厅、回厅、兜底写均走 `transitionFrom` 条件更新（`hall.service.ts:306-331`），未见无条件覆盖取消态。
 - 多实例：调度扫描与自动接单均使用 `pg_try_advisory_lock`；`PeriodicFallback` 有重入保护与关闭清理。
 - 飞书写操作：`accept/cooking/reassign/handled/refund_*` 均经 `requireOrder` 校验店铺归属；`feishu.event.service.ts` 写回调校验 verifyToken，伪造写回调不可行。
-- 顾客/骑手接口：改址、售后、骑手评价、催办、位置、送达、交接码、钱包/提现、发票、续付均有归属校验。
+- 顾客/拾光传信者接口：改址、售后、拾光传信者评价、催办、位置、送达、交接码、钱包/提现、发票、续付均有归属校验。
 
 ---
 

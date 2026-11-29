@@ -312,7 +312,7 @@ flowchart LR
 |---|---|---|
 | `pickup-plugin` | 已装配 | 自提闭环（`PickupRedemption`、自提点、访客订单） |
 | `delivery-plugin` | 已装配 | 配送员管理、配送事件、配送权限 |
-| `campus-delivery-plugin` | 已装配 | 校园配送（分区/宿舍楼/履约配置、骑手入驻、抢单大厅、送达分成、提现） |
+| `campus-delivery-plugin` | 已装配 | 拾光达（分区/宿舍楼/履约配置、拾光传信者入驻、抢单大厅、送达分成、提现） |
 | `logistics-plugin` | 已装配 | 物流轨迹、订单包裹、自动拆包、手动拆包调整、自动完成、库存分配策略 |
 | `logistics-api-plugin` | 条件装配 | 快递 100 等外部物流查询 |
 | `delivery-gateway-plugin` | 已装配 | 同城配送抽象网关（Provider 注册表、Mock/达达/美团、`DeliveryOrder` 状态机） |

@@ -287,7 +287,7 @@ sequenceDiagram
 | Provider | Mock、达达、美团（按环境变量注册，缺凭据不注册） |
 | Webhook | `POST /delivery-gateway/dada/webhook`、`POST /delivery-gateway/meituan/webhook` |
 
-### 5.3 校园配送（`campus-delivery-plugin`）
+### 5.3 拾光达（`campus-delivery-plugin`）
 
 规模较大（99 文件 / 17k 行），覆盖完整校园跑腿平台：
 
@@ -296,7 +296,7 @@ sequenceDiagram
 | 分区/宿舍楼 | `CampusZone`、`CampusBuilding` |
 | 履约配置 | `CampusFulfillmentConfig`、`CampusConfigService` |
 | 配送时段/容量 | `DeliverySlot`、`CapacityService`、`DynamicPricing` |
-| 骑手 | `CampusRiderShift`、`CampusRiderSession`、`CampusRiderLocation`、`CampusRiderReview`、`CampusRiderAppeal`、`CampusBlacklist` |
+| 拾光传信者 | `CampusRiderShift`、`CampusRiderSession`、`CampusRiderLocation`、`CampusRiderReview`、`CampusRiderAppeal`、`CampusBlacklist` |
 | 抢单大厅 | `HallService`、`HallGrabService` |
 | 跑腿 | `ErrandService`、`ErrandShippingLineAssignment` |
 | 收益/提现 | `RiderEarning`、`RiderCreditLog`、`RiderWithdrawalRequest` |
@@ -590,7 +590,7 @@ flowchart LR
 | 售后 | [after-sales.service.ts](file:///d:/zhao/vendure/packages/after-sales-plugin/src/after-sales.service.ts) |
 | 物流 | [logistics.service.ts](file:///d:/zhao/vendure/packages/logistics-plugin/src/logistics.service.ts) |
 | 配送网关 | [delivery-gateway.plugin.ts](file:///d:/zhao/vendure/packages/delivery-gateway-plugin/src/delivery-gateway.plugin.ts) |
-| 校园配送 | [campus-delivery.plugin.ts](file:///d:/zhao/vendure/packages/campus-delivery-plugin/src/campus-delivery.plugin.ts) |
+| 拾光达 | [campus-delivery.plugin.ts](file:///d:/zhao/vendure/packages/campus-delivery-plugin/src/campus-delivery.plugin.ts) |
 | 多商户 | [marketplace.plugin.ts](file:///d:/zhao/vendure/packages/marketplace-plugin/src/plugin.ts) |
 | 中医馆 | [tcm-clinic-plugin/plugin.ts](file:///d:/zhao/vendure/packages/tcm-clinic-plugin/src/plugin.ts) |
 | DIY | [diy-plugin.ts](file:///d:/zhao/vendure/packages/diy-plugin/src/diy-plugin.ts) |
@@ -604,6 +604,6 @@ flowchart LR
 1. **`cjk-plugin` 是平台底座**，租户/域名/加密配置/地区/配送档案都在这里。
 2. **支付按渠道配置**，微信支付插件无条件装配，凭据从 Channel `payConfig` 取。
 3. **营销插件普遍依赖会员/积分与事件**，跨域链路靠 `EventBus` 而非直接调用。
-4. **履约存在多套模型**：自提、同城配送网关、校园配送、物流包裹，按业务场景选择。
+4. **履约存在多套模型**：自提、同城配送网关、拾光达、物流包裹，按业务场景选择。
 5. **售后与超时任务强依赖 Scheduler**，单进程部署必须关闭 `runTasksInWorkerOnly`。
 6. **未装配插件代表独立产品线**，启用前需评估实体冲突、迁移与后台界面。
