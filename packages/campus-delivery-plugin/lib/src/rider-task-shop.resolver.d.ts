@@ -22,6 +22,8 @@ export declare class RiderTaskShopResolver {
         createdAt: Date;
         channelId: string;
         channelName: string;
+        itemSummary: string | null;
+        itemCount: number;
         customFields: any;
     }[]>;
     /** 需登录骑手：service 内部 assertApprovedRider，未登录/未批准/信用分不足抛 ForbiddenError。 */

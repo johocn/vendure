@@ -520,6 +520,8 @@ let MerchantAdminService = class MerchantAdminService {
             .andWhere("order.customFields.hallStatus IN ('pending_merchant','accepted','open','grabbed','pending_dispatch','third_party','owned_pool','owned_dispatched','merchant_delivering','scheduled')")
             .leftJoinAndSelect('order.lines', 'lines')
             .leftJoinAndSelect('lines.productVariant', 'variant')
+            // 工作台商品行展示缩略图（缺图为 null）
+            .leftJoinAndSelect('variant.featuredAsset', 'variantAsset')
             // 顾客关联：工作台卡片展示脱敏手机号（便于按尾号检索/联系），不取明文
             .leftJoinAndSelect('order.customer', 'customer')
             .getMany();
@@ -1260,6 +1262,7 @@ let MerchantAdminService = class MerchantAdminService {
             "(order.customFields.deliveryStatus = 'in_progress' OR order.customFields.pickedUpAt IS NOT NULL))")
             .leftJoinAndSelect('order.lines', 'lines')
             .leftJoinAndSelect('lines.productVariant', 'variant')
+            .leftJoinAndSelect('variant.featuredAsset', 'variantAsset')
             .orderBy('order.createdAt', 'ASC')
             .getMany();
         // 已取餐的 owned_dispatched 必须从看板清除（查询已排除，这里再兜一层，防查询口径漂移）
@@ -1308,12 +1311,13 @@ let MerchantAdminService = class MerchantAdminService {
                 urged: isUrgePending(cf.urged, urgedAt, (_f = ackMap.get(String(o.id))) !== null && _f !== void 0 ? _f : null),
                 autoTaken,
                 lines: ((_g = o.lines) !== null && _g !== void 0 ? _g : []).map(l => {
-                    var _a, _b, _c;
+                    var _a, _b, _c, _d, _e, _f;
                     const addonsText = (0, addon_fee_1.addonDisplayText)((_a = l.customFields) === null || _a === void 0 ? void 0 : _a.waimaiAddons);
                     return {
                         name: (_c = (_b = l.productVariant) === null || _b === void 0 ? void 0 : _b.name) !== null && _c !== void 0 ? _c : '',
                         quantity: l.quantity,
                         addons: addonsText ? addonsText.split(' / ') : [],
+                        image: (_f = (_e = (_d = l.productVariant) === null || _d === void 0 ? void 0 : _d.featuredAsset) === null || _e === void 0 ? void 0 : _e.preview) !== null && _f !== void 0 ? _f : null,
                     };
                 }),
             };
@@ -5874,7 +5878,7 @@ let MerchantAdminService = class MerchantAdminService {
         // 催单「已知晓」时间（§78）：一次批量查，避免逐单查库
         const ackMap = await this.urgeAckMap(ctx, orders.map(o => Number(o.id)));
         return orders.map(o => {
-            var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
+            var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m;
             const cf = o.customFields;
             const urgedAt = cf.urgedAt ? new Date(cf.urgedAt) : null;
             return {
@@ -5898,12 +5902,15 @@ let MerchantAdminService = class MerchantAdminService {
                 urgedAt,
                 // 脱敏口径与号码保护一致：11 位保留前 3 后 4，绝不外泄明文
                 customerPhone: this.privacy.mask((_k = (_j = o.customer) === null || _j === void 0 ? void 0 : _j.phoneNumber) !== null && _k !== void 0 ? _k : null),
-                lines: ((_l = o.lines) !== null && _l !== void 0 ? _l : []).map(l => {
-                    var _a, _b;
+                // 收货详细地址（楼栋内门牌/备注）：商家自送/R3 需要
+                deliveryDetail: (_l = cf.deliveryDetail) !== null && _l !== void 0 ? _l : null,
+                lines: ((_m = o.lines) !== null && _m !== void 0 ? _m : []).map(l => {
+                    var _a, _b, _c, _d, _e;
                     return ({
                         name: (_b = (_a = l.productVariant) === null || _a === void 0 ? void 0 : _a.name) !== null && _b !== void 0 ? _b : '',
                         quantity: l.quantity,
                         price: l.unitPrice,
+                        image: (_e = (_d = (_c = l.productVariant) === null || _c === void 0 ? void 0 : _c.featuredAsset) === null || _d === void 0 ? void 0 : _d.preview) !== null && _e !== void 0 ? _e : null,
                     });
                 }),
             };

@@ -609,7 +609,7 @@ describe('RiderTaskService A3：骑手重发交接码', () => {
         const o1 = { id: 1, customFields: { deliveryStatus: 'assigned' } };
         const o2 = { id: 2, customFields: { deliveryStatus: 'in_progress' } };
         const qb: any = {};
-        for (const m of ['leftJoin', 'where', 'andWhere', 'orderBy', 'addOrderBy']) {
+        for (const m of ['leftJoin', 'leftJoinAndSelect', 'where', 'andWhere', 'orderBy', 'addOrderBy']) {
             qb[m] = vi.fn(() => qb);
         }
         qb.getMany = vi.fn().mockResolvedValue([o1, o2]);

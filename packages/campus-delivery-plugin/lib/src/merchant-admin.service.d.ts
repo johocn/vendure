@@ -16,6 +16,8 @@ export interface MerchantBoardLine {
     name: string;
     quantity: number;
     price: number;
+    /** 商品缩略图（缺图为 null） */
+    image: string | null;
 }
 export interface MerchantBoardOrder {
     id: string;
@@ -41,6 +43,8 @@ export interface MerchantBoardOrder {
     urged: boolean;
     /** 顾客最近一次催单时间（null=从未催单） */
     urgedAt: Date | null;
+    /** 收货详细地址（楼栋内门牌/备注，可为空） */
+    deliveryDetail: string | null;
     lines: MerchantBoardLine[];
 }
 /** 今日已完成订单明细（§75）：商家对账用，含退款与实收 */
@@ -891,6 +895,8 @@ export interface KitchenTicketLine {
     name: string;
     quantity: number;
     addons: string[];
+    /** 商品缩略图（缺图为 null），后厨认菜辅助 */
+    image: string | null;
 }
 export interface KitchenTicket {
     id: string;

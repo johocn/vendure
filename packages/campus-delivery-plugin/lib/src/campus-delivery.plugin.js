@@ -707,6 +707,8 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     name: String!
                     quantity: Int!
                     price: Int!
+                    """商品图片（预览图 URL，缺图为 null）"""
+                    image: String
                 }
 
                 type MerchantBoardOrder {
@@ -733,6 +735,8 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     urged: Boolean!
                     """顾客最近一次催单时间（null=从未催单）"""
                     urgedAt: DateTime
+                    """收货详细地址（楼栋内门牌/备注，可为空）"""
+                    deliveryDetail: String
                     lines: [MerchantBoardLine!]!
                 }
 
@@ -884,6 +888,8 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     name: String!
                     quantity: Int!
                     addons: [String!]!
+                    """商品图片（预览图 URL，缺图为 null）"""
+                    image: String
                 }
 
                 """KDS 出餐票：pending=待接单，cooking=制作中；urgency=normal/warn/late"""
@@ -3846,6 +3852,10 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
 
                 extend type Order {
                     campusOrderDelivery: CampusOrderDelivery
+                    """商品摘要（骑手任务卡核对用）：宫保鸡丁×1、米饭×2"""
+                    campusItemSummary: String
+                    """商品总件数（quantity 汇总）"""
+                    campusItemCount: Int
                 }
 
                 type CampusR2Relay {
@@ -3906,6 +3916,12 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     handoverPointAddress: String
                     """交接格口（P1）：如 A-01"""
                     handoverSlot: String
+                    """取货店铺快照：大厅/自营池展示取货点与联系电话"""
+                    storeName: String
+                    storeAddress: String
+                    storePhone: String
+                    """收货详细地址（楼栋内门牌/备注，可为空）"""
+                    deliveryDetail: String
                 }
 
                 type CampusHallOrder {
@@ -3916,6 +3932,10 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     createdAt: DateTime!
                     channelId: ID!
                     channelName: String!
+                    """商品摘要（如：宫保鸡丁×1、米饭×2），无商品行为 null"""
+                    itemSummary: String
+                    """商品总件数（quantity 汇总）"""
+                    itemCount: Int
                     customFields: CampusHallOrderCustomFields
                 }
 

@@ -51,6 +51,8 @@ export declare class HallGrabService {
         createdAt: Date;
         channelId: string;
         channelName: string;
+        itemSummary: string | null;
+        itemCount: number;
         customFields: any;
     }[]>;
     /**
@@ -65,6 +67,8 @@ export declare class HallGrabService {
         createdAt: Date;
         channelId: string;
         channelName: string;
+        itemSummary: string | null;
+        itemCount: number;
         customFields: any;
     }[]>;
     /**

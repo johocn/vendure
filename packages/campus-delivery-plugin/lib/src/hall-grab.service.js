@@ -165,6 +165,9 @@ let HallGrabService = class HallGrabService {
             .getRepository(ctx, core_1.Order)
             .createQueryBuilder('order')
             .leftJoinAndSelect('order.channels', 'channel')
+            // 骑手接单前核对商品：大厅/自营池下发商品摘要与件数
+            .leftJoinAndSelect('order.lines', 'line')
+            .leftJoinAndSelect('line.productVariant', 'variant')
             .where('channel.id IN (:...ids)', { ids: stores.map(s => s.id) })
             .andWhere('order.customFields.hallStatus = :s', { s: 'open' })
             // 取消事件异步脱厅存在窗口：已取消单绝不进骑手大厅
@@ -191,6 +194,8 @@ let HallGrabService = class HallGrabService {
                 createdAt: o.createdAt,
                 channelId: String(hit.id),
                 channelName: hit.code,
+                itemSummary: hallItemSummary(o),
+                itemCount: hallItemCount(o),
                 customFields: ((_a = o.customFields) !== null && _a !== void 0 ? _a : {}),
             };
         })
@@ -213,6 +218,8 @@ let HallGrabService = class HallGrabService {
             .getRepository(ctx, core_1.Order)
             .createQueryBuilder('order')
             .leftJoinAndSelect('order.channels', 'channel')
+            .leftJoinAndSelect('order.lines', 'line')
+            .leftJoinAndSelect('line.productVariant', 'variant')
             .where('channel.id IN (:...ids)', { ids: stores.map(s => s.id) })
             .andWhere('order.customFields.hallStatus = :s', { s: 'owned_pool' })
             .andWhere('order.state != :cancelled', { cancelled: 'Cancelled' })
@@ -236,6 +243,8 @@ let HallGrabService = class HallGrabService {
                 createdAt: o.createdAt,
                 channelId: String(hit.id),
                 channelName: hit.code,
+                itemSummary: hallItemSummary(o),
+                itemCount: hallItemCount(o),
                 customFields: ((_a = o.customFields) !== null && _a !== void 0 ? _a : {}),
             };
         })
@@ -288,4 +297,19 @@ exports.HallGrabService = HallGrabService = __decorate([
         rider_service_1.RiderService,
         campus_notify_service_1.CampusNotifyService])
 ], HallGrabService);
+/** 骑手大厅/自营池商品摘要（调用方需已 join lines.productVariant） */
+function hallItemSummary(order) {
+    var _a;
+    const lines = ((_a = order.lines) !== null && _a !== void 0 ? _a : []);
+    const text = lines
+        .map(l => { var _a; return (((_a = l.productVariant) === null || _a === void 0 ? void 0 : _a.name) ? `${l.productVariant.name}×${l.quantity}` : ''); })
+        .filter(Boolean)
+        .join('、');
+    return text || null;
+}
+/** 骑手大厅/自营池商品总件数 */
+function hallItemCount(order) {
+    var _a;
+    return ((_a = order.lines) !== null && _a !== void 0 ? _a : []).reduce((n, l) => n + (Number(l.quantity) || 0), 0);
+}
 //# sourceMappingURL=hall-grab.service.js.map

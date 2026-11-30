@@ -37,6 +37,23 @@ export class OrderDeliveryShopResolver {
             handoverAt: cf.handoverAt ?? null,
         };
     }
+
+    /** 骑手任务卡商品摘要（myTasks 查询已加载 lines.productVariant） */
+    @ResolveField()
+    campusItemSummary(@Parent() order: Order) {
+        const lines = ((order as any).lines ?? []) as any[];
+        const text = lines
+            .map(l => (l.productVariant?.name ? `${l.productVariant.name}×${l.quantity}` : ''))
+            .filter(Boolean)
+            .join('、');
+        return text || null;
+    }
+
+    /** 骑手任务卡商品总件数 */
+    @ResolveField()
+    campusItemCount(@Parent() order: Order) {
+        return (((order as any).lines ?? []) as any[]).reduce((n, l) => n + (Number(l.quantity) || 0), 0);
+    }
 }
 
 @Resolver()

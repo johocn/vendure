@@ -312,6 +312,9 @@ export class RiderTaskService {
             .getRepository(ctx, Order)
             .createQueryBuilder('order')
             .leftJoin('order.channels', 'channel')
+            // 任务卡展示商品摘要/件数：随任务一次性加载，避免逐单查询
+            .leftJoinAndSelect('order.lines', 'line')
+            .leftJoinAndSelect('line.productVariant', 'variant')
             .where('channel.id = :ch', { ch: ctx.channelId as any })
             .andWhere('order.customFields.deliveryStaffId = :id', { id: String(riderId) })
             .andWhere('order.customFields.deliveryStatus IS NOT NULL');

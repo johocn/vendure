@@ -42,6 +42,21 @@ let OrderDeliveryShopResolver = class OrderDeliveryShopResolver {
             handoverAt: (_l = cf.handoverAt) !== null && _l !== void 0 ? _l : null,
         };
     }
+    /** 骑手任务卡商品摘要（myTasks 查询已加载 lines.productVariant） */
+    campusItemSummary(order) {
+        var _a;
+        const lines = ((_a = order.lines) !== null && _a !== void 0 ? _a : []);
+        const text = lines
+            .map(l => { var _a; return (((_a = l.productVariant) === null || _a === void 0 ? void 0 : _a.name) ? `${l.productVariant.name}×${l.quantity}` : ''); })
+            .filter(Boolean)
+            .join('、');
+        return text || null;
+    }
+    /** 骑手任务卡商品总件数 */
+    campusItemCount(order) {
+        var _a;
+        return ((_a = order.lines) !== null && _a !== void 0 ? _a : []).reduce((n, l) => n + (Number(l.quantity) || 0), 0);
+    }
 };
 exports.OrderDeliveryShopResolver = OrderDeliveryShopResolver;
 __decorate([
@@ -51,6 +66,20 @@ __decorate([
     __metadata("design:paramtypes", [core_1.Order]),
     __metadata("design:returntype", void 0)
 ], OrderDeliveryShopResolver.prototype, "campusOrderDelivery", null);
+__decorate([
+    (0, graphql_1.ResolveField)(),
+    __param(0, (0, graphql_1.Parent)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.Order]),
+    __metadata("design:returntype", void 0)
+], OrderDeliveryShopResolver.prototype, "campusItemSummary", null);
+__decorate([
+    (0, graphql_1.ResolveField)(),
+    __param(0, (0, graphql_1.Parent)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.Order]),
+    __metadata("design:returntype", void 0)
+], OrderDeliveryShopResolver.prototype, "campusItemCount", null);
 exports.OrderDeliveryShopResolver = OrderDeliveryShopResolver = __decorate([
     (0, graphql_1.Resolver)('Order')
 ], OrderDeliveryShopResolver);

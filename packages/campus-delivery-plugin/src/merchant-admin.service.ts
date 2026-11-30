@@ -61,6 +61,8 @@ export interface MerchantBoardLine {
     name: string;
     quantity: number;
     price: number;
+    /** 商品缩略图（缺图为 null） */
+    image: string | null;
 }
 
 export interface MerchantBoardOrder {
@@ -87,6 +89,8 @@ export interface MerchantBoardOrder {
     urged: boolean;
     /** 顾客最近一次催单时间（null=从未催单） */
     urgedAt: Date | null;
+    /** 收货详细地址（楼栋内门牌/备注，可为空） */
+    deliveryDetail: string | null;
     lines: MerchantBoardLine[];
 }
 
@@ -975,6 +979,8 @@ export interface KitchenTicketLine {
     name: string;
     quantity: number;
     addons: string[];
+    /** 商品缩略图（缺图为 null），后厨认菜辅助 */
+    image: string | null;
 }
 
 export interface KitchenTicket {
@@ -1612,6 +1618,8 @@ export class MerchantAdminService {
             )
             .leftJoinAndSelect('order.lines', 'lines')
             .leftJoinAndSelect('lines.productVariant', 'variant')
+            // 工作台商品行展示缩略图（缺图为 null）
+            .leftJoinAndSelect('variant.featuredAsset', 'variantAsset')
             // 顾客关联：工作台卡片展示脱敏手机号（便于按尾号检索/联系），不取明文
             .leftJoinAndSelect('order.customer', 'customer')
             .getMany();
@@ -2392,6 +2400,7 @@ export class MerchantAdminService {
             )
             .leftJoinAndSelect('order.lines', 'lines')
             .leftJoinAndSelect('lines.productVariant', 'variant')
+            .leftJoinAndSelect('variant.featuredAsset', 'variantAsset')
             .orderBy('order.createdAt', 'ASC')
             .getMany();
         // 已取餐的 owned_dispatched 必须从看板清除（查询已排除，这里再兜一层，防查询口径漂移）
@@ -2443,6 +2452,7 @@ export class MerchantAdminService {
                         name: l.productVariant?.name ?? '',
                         quantity: l.quantity,
                         addons: addonsText ? addonsText.split(' / ') : [],
+                        image: l.productVariant?.featuredAsset?.preview ?? null,
                     };
                 }),
             };
@@ -7520,10 +7530,13 @@ export class MerchantAdminService {
                 urgedAt,
                 // 脱敏口径与号码保护一致：11 位保留前 3 后 4，绝不外泄明文
                 customerPhone: this.privacy.mask(o.customer?.phoneNumber ?? null),
+                // 收货详细地址（楼栋内门牌/备注）：商家自送/R3 需要
+                deliveryDetail: cf.deliveryDetail ?? null,
                 lines: (o.lines ?? []).map(l => ({
                     name: l.productVariant?.name ?? '',
                     quantity: l.quantity,
                     price: l.unitPrice,
+                    image: l.productVariant?.featuredAsset?.preview ?? null,
                 })),
             };
         });

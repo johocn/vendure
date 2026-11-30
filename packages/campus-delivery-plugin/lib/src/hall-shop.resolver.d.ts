@@ -19,6 +19,10 @@ export declare class OrderDeliveryShopResolver {
         handoverPointAddress: any;
         handoverAt: any;
     } | null;
+    /** 骑手任务卡商品摘要（myTasks 查询已加载 lines.productVariant） */
+    campusItemSummary(order: Order): string | null;
+    /** 骑手任务卡商品总件数 */
+    campusItemCount(order: Order): any;
 }
 export declare class HallShopResolver {
     private grab;
@@ -53,6 +57,8 @@ export declare class HallShopResolver {
         createdAt: Date;
         channelId: string;
         channelName: string;
+        itemSummary: string | null;
+        itemCount: number;
         customFields: any;
     }[]>;
     /** 公开只读：选时段前预检余量 */
