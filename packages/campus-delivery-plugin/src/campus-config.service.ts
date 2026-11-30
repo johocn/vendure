@@ -116,6 +116,16 @@ export class CampusConfigService {
         return this.dataSource.getRepository(CampusBuilding).find({ where });
     }
 
+    /**
+     * 按 ID 取楼栋名（跨渠道）。
+     * 订单详情可能运行在默认渠道上下文，而楼栋归属下单店铺渠道，按当前渠道查会为空；
+     * 订单里只存 buildingId 快照，这里按 ID 直查用于展示兜底。
+     */
+    async buildingNameById(id: string | number): Promise<string | null> {
+        const row = await this.dataSource.getRepository(CampusBuilding).findOne({ where: { id: Number(id) as any } });
+        return row?.name ?? null;
+    }
+
     async createBuilding(ctx: RequestContext, name: string, zoneId: number, detail?: string, lat?: number, lng?: number) {
         const buildingName = String(name ?? '').trim();
         if (!buildingName) throw new UserInputError('楼栋名称不能为空');

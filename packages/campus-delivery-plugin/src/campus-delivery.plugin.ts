@@ -3646,6 +3646,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     handoverPointName: String
                     handoverPointAddress: String
                     handoverAt: DateTime
+                    """收货楼栋名称（按订单 buildingId 快照解析，跨渠道兜底）"""
+                    buildingName: String
                 }
 
                 extend type Order {

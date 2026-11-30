@@ -23,8 +23,11 @@ const rider_earning_entity_1 = require("./rider-earning.entity");
 const rider_credit_service_1 = require("./rider-credit.service");
 const rider_service_1 = require("./rider.service");
 let OrderDeliveryShopResolver = class OrderDeliveryShopResolver {
+    constructor(config) {
+        this.config = config;
+    }
     /** 订单配送卡：直接读下单快照，避免在途单被后台配置变更影响 */
-    campusOrderDelivery(order) {
+    async campusOrderDelivery(order) {
         var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
         const cf = ((_a = order.customFields) !== null && _a !== void 0 ? _a : {});
         if (!cf.deliveryPlan && !cf.thirdPartyProvider && !cf.handoverPointName)
@@ -40,6 +43,8 @@ let OrderDeliveryShopResolver = class OrderDeliveryShopResolver {
             handoverPointName: (_j = cf.handoverPointName) !== null && _j !== void 0 ? _j : null,
             handoverPointAddress: (_k = cf.handoverPointAddress) !== null && _k !== void 0 ? _k : null,
             handoverAt: (_l = cf.handoverAt) !== null && _l !== void 0 ? _l : null,
+            // 楼栋名：订单只存 buildingId，按 ID 跨渠道兜底解析
+            buildingName: cf.buildingId ? await this.config.buildingNameById(cf.buildingId) : null,
         };
     }
     /** 骑手任务卡商品摘要（myTasks 查询已加载 lines.productVariant） */
@@ -64,7 +69,7 @@ __decorate([
     __param(0, (0, graphql_1.Parent)()),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [core_1.Order]),
-    __metadata("design:returntype", void 0)
+    __metadata("design:returntype", Promise)
 ], OrderDeliveryShopResolver.prototype, "campusOrderDelivery", null);
 __decorate([
     (0, graphql_1.ResolveField)(),
@@ -81,7 +86,8 @@ __decorate([
     __metadata("design:returntype", void 0)
 ], OrderDeliveryShopResolver.prototype, "campusItemCount", null);
 exports.OrderDeliveryShopResolver = OrderDeliveryShopResolver = __decorate([
-    (0, graphql_1.Resolver)('Order')
+    (0, graphql_1.Resolver)('Order'),
+    __metadata("design:paramtypes", [campus_config_service_1.CampusConfigService])
 ], OrderDeliveryShopResolver);
 let HallShopResolver = class HallShopResolver {
     constructor(grab, config, riderService, connection, hall, credit) {

@@ -19,6 +19,12 @@ export declare class CampusConfigService {
     deleteBuilding(ctx: RequestContext, id: number): Promise<boolean>;
     /** 楼栋按当前渠道隔离：后台维护页与 C 端选楼都只读本渠道数据 */
     listBuildings(ctx: RequestContext, zoneId?: number): Promise<CampusBuilding[]>;
+    /**
+     * 按 ID 取楼栋名（跨渠道）。
+     * 订单详情可能运行在默认渠道上下文，而楼栋归属下单店铺渠道，按当前渠道查会为空；
+     * 订单里只存 buildingId 快照，这里按 ID 直查用于展示兜底。
+     */
+    buildingNameById(id: string | number): Promise<string | null>;
     createBuilding(ctx: RequestContext, name: string, zoneId: number, detail?: string, lat?: number, lng?: number): Promise<any>;
     /** 楼栋信息/坐标维护（骑手跟踪页目标点）；仅更新传入字段 */
     updateBuilding(ctx: RequestContext, id: number, patch: {

@@ -125,6 +125,16 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
             where.zoneId = zoneId;
         return this.dataSource.getRepository(campus_building_entity_1.CampusBuilding).find({ where });
     }
+    /**
+     * 按 ID 取楼栋名（跨渠道）。
+     * 订单详情可能运行在默认渠道上下文，而楼栋归属下单店铺渠道，按当前渠道查会为空；
+     * 订单里只存 buildingId 快照，这里按 ID 直查用于展示兜底。
+     */
+    async buildingNameById(id) {
+        var _a;
+        const row = await this.dataSource.getRepository(campus_building_entity_1.CampusBuilding).findOne({ where: { id: Number(id) } });
+        return (_a = row === null || row === void 0 ? void 0 : row.name) !== null && _a !== void 0 ? _a : null;
+    }
     async createBuilding(ctx, name, zoneId, detail, lat, lng) {
         const buildingName = String(name !== null && name !== void 0 ? name : '').trim();
         if (!buildingName)

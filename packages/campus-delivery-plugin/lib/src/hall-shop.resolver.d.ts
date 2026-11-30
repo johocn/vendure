@@ -6,8 +6,10 @@ import { RiderEarning } from './rider-earning.entity';
 import { RiderCreditService } from './rider-credit.service';
 import { RiderService } from './rider.service';
 export declare class OrderDeliveryShopResolver {
+    private config;
+    constructor(config: CampusConfigService);
     /** 订单配送卡：直接读下单快照，避免在途单被后台配置变更影响 */
-    campusOrderDelivery(order: Order): {
+    campusOrderDelivery(order: Order): Promise<{
         deliveryPlan: any;
         handoverMode: any;
         provider: any;
@@ -18,7 +20,8 @@ export declare class OrderDeliveryShopResolver {
         handoverPointName: any;
         handoverPointAddress: any;
         handoverAt: any;
-    } | null;
+        buildingName: string | null;
+    } | null>;
     /** 骑手任务卡商品摘要（myTasks 查询已加载 lines.productVariant） */
     campusItemSummary(order: Order): string | null;
     /** 骑手任务卡商品总件数 */

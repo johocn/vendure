@@ -19,9 +19,11 @@ import { RiderService } from './rider.service';
 
 @Resolver('Order')
 export class OrderDeliveryShopResolver {
+    constructor(private config: CampusConfigService) {}
+
     /** 订单配送卡：直接读下单快照，避免在途单被后台配置变更影响 */
     @ResolveField()
-    campusOrderDelivery(@Parent() order: Order) {
+    async campusOrderDelivery(@Parent() order: Order) {
         const cf = (order.customFields ?? {}) as any;
         if (!cf.deliveryPlan && !cf.thirdPartyProvider && !cf.handoverPointName) return null;
         return {
@@ -35,6 +37,8 @@ export class OrderDeliveryShopResolver {
             handoverPointName: cf.handoverPointName ?? null,
             handoverPointAddress: cf.handoverPointAddress ?? null,
             handoverAt: cf.handoverAt ?? null,
+            // 楼栋名：订单只存 buildingId，按 ID 跨渠道兜底解析
+            buildingName: cf.buildingId ? await this.config.buildingNameById(cf.buildingId) : null,
         };
     }
 
