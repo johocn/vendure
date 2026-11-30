@@ -344,9 +344,10 @@ export class RiderTaskService {
             riderLng: null,
             ...(photos?.length
                 ? {
-                    // transferPhotos 是 string[] 自定义字段（物理列为 simple-array，逗号分隔）：
-                    // 走原生 SQL 必须自己按该格式序列化，不能传数组（transitionFrom 会 JSON 序列化导致回读异常）
-                    transferPhotos: photos.join(','),
+                    // transferPhotos 是 list 自定义字段，物理列为 simple-json（JSON 数组），
+                    // transitionFrom 会对数组做 JSON.stringify；不能再手动 join 成逗号串，
+                    // 否则列里存的是裸 URL，TypeORM 回读 JSON.parse 直接抛错，导致整个大厅/调度扫描不可用。
+                    transferPhotos: photos,
                     transferNote: note ?? null,
                     transferAt: new Date(),
                 }

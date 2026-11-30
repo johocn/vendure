@@ -221,8 +221,8 @@ describe('RiderTaskService.transfer', () => {
         expect(env.hall.backToHall).toHaveBeenCalledWith(expect.anything(), 5, expect.objectContaining({
             riderLat: null,
             riderLng: null,
-            // simple-array 物理列：原生 SQL 按逗号分隔写入
-            transferPhotos: '/static/p1.jpg',
+            // list 自定义字段物理列为 simple-json：必须传数组，由 transitionFrom 统一 JSON 序列化
+            transferPhotos: ['/static/p1.jpg'],
             transferNote: '货物完好',
             transferAt: expect.any(Date),
         }));
