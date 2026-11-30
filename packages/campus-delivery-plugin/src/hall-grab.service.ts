@@ -14,7 +14,6 @@ import { CampusNotifyService } from './campus-notify.service';
 import { CampusFulfillmentConfig } from './campus-fulfillment-config.entity';
 import { CampusRiderShift } from './rider-ops.entities';
 import { addDays, localDateKey, shiftCoversNow } from './rider-shift-window';
-import { generateHandoverCode } from './handover-code';
 
 /** F5 聚合大厅单量上限（超限截断 + 告警，防单量增长拖垮小机） */
 const HALL_ALL_LIMIT = 500;
@@ -104,9 +103,9 @@ export class HallGrabService {
 
     /**
      * 派单成功时写入的 customFields（A2）。
-     * 接力单（第一段已生成 handoverCode）在派单这一刻重签新码：交接码是「骑手对餐凭证」，
-     * 有效期从骑手实际拿到任务起算，才不会出现「10 分钟 TTL 撞上 10 分钟强派阈值、
-     * 骑手一接单码就过期」。旧码随这次 UPDATE 被覆盖，不存在新旧码并存。
+     * 接力单（第一段已生成 handoverCode）保留原码、只续期 handoverCodeAt：
+     * 面对面交接要求第一段骑手屏幕上的码在第二段接手后仍然有效，不能在这里重签，
+     * 否则第一段出示的码会立即失效。TTL 仍从本次派单时刻重新起算。
      * 非接力单（无 handoverCode）不生成，保持 R3 无需输码的既有流程。
      */
     private assignmentPatch(cf: any, riderId: ID, assignedAt: Date): Record<string, any> {
@@ -117,7 +116,6 @@ export class HallGrabService {
             assignedAt,
         };
         if (cf?.handoverCode) {
-            patch.handoverCode = generateHandoverCode();
             patch.handoverCodeAt = assignedAt;
         }
         return patch;

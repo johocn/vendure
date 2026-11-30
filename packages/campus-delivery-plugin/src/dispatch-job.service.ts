@@ -463,10 +463,9 @@ export class DispatchJobService implements OnApplicationShutdown {
                         // 条件回厅：并发取消/送达时不得把终态单改回 open，也不应再扣骑手信用分
                         const back = await this.hall.backToHall(ctx, o.id as any);
                         if (!back) continue;
-                        // A3 责任区分：派单那一刻交接码就已过期 = 系统原因（历史单/旧流程码没重签），
-                        // 骑手拿到的码本来就不可能用，回厅不扣骑手信用分；
-                        // 只有在派单时码仍有效（A2 后 assignedAt=handoverCodeAt，必然有效）却 15min 未取餐，
-                        // 才算骑手真超时，照常扣分。
+                        // A3 责任区分：派单时只续期不重签（面对面交接），理论上 assignedAt=handoverCodeAt，
+                        // 码不会在派单时过期；保留该判断用于兼容历史单/旧流程码。
+                        // 派单时码仍有效却 15min 未取餐，才算骑手真超时，照常扣分。
                         const issuedAt = cf.handoverCodeAt ? new Date(cf.handoverCodeAt).getTime() : NaN;
                         const assignedAt = cf.assignedAt ? new Date(cf.assignedAt).getTime() : NaN;
                         const codeExpiredAtAssign = !!cf.handoverCode
