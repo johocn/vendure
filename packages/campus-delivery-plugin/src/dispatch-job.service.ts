@@ -928,24 +928,39 @@ export class DispatchJobService implements OnApplicationShutdown {
                 //     遗留 accepted 单会永久卡死（不退款、不进墙、不告警）。
                 if (cf.hallStatus === 'accepted' && (route === 'R1' || route === 'R2')
                     && now - this.enteredMs(o) > deliverMs) {
-                    const moved = await this.hall.transitionFrom(ctx, Number(o.id), ['accepted'], {
-                        hallStatus: 'open',
-                        hallEnteredAt: new Date(),
-                        deliveryPlan: 'campus_rider',
-                        handoverMode: '',
-                        campusCause: 'merchant_cooking_timeout',
-                    });
+                    // 商户已点「转邻达帮」的第一段订单（deliveryPlan=owned）不能被出餐超时降级回抢单大厅：
+                    // 否则 deliveryPlan 被改写为 campus_rider，骑手端「自营任务」永远看不到该单。
+                    // 兜底改为直接进自营池，保持 owned 语义，由自营骑手接单后到店处理出餐异常。
+                    const ownedFirstLeg = route === 'R1' && String(cf.deliveryPlan ?? '') === 'owned';
+                    const patch = ownedFirstLeg
+                        ? {
+                            hallStatus: 'owned_pool',
+                            hallEnteredAt: new Date(),
+                            deliveryPlan: 'owned',
+                            handoverMode: '',
+                            campusCause: 'merchant_cooking_timeout',
+                        }
+                        : {
+                            hallStatus: 'open',
+                            hallEnteredAt: new Date(),
+                            deliveryPlan: 'campus_rider',
+                            handoverMode: '',
+                            campusCause: 'merchant_cooking_timeout',
+                        };
+                    const moved = await this.hall.transitionFrom(ctx, Number(o.id), ['accepted'], patch);
                     if (!moved) continue;
-                    Logger.warn(`Order ${o.code} ${route} cooking timeout → hall`, 'CampusDispatch');
+                    Logger.warn(`Order ${o.code} ${route} cooking timeout → ${ownedFirstLeg ? 'owned pool' : 'hall'}`, 'CampusDispatch');
                     void this.feishu?.pushEvent(
                         'exception',
                         '商户出餐超时',
-                        `订单 ${o.code} 商户 ${cfg.merchantAutoOpenMinutes ?? 15} 分钟未出餐（${route}），已回抢单大厅。`,
+                        ownedFirstLeg
+                            ? `订单 ${o.code} 商户 ${cfg.merchantAutoOpenMinutes ?? 15} 分钟未出餐（${route}），已转自营池等待骑手接单。`
+                            : `订单 ${o.code} 商户 ${cfg.merchantAutoOpenMinutes ?? 15} 分钟未出餐（${route}），已回抢单大厅。`,
                         o.code,
                         o.code,
                     );
-                    cf.hallStatus = 'open';
-                    cf.deliveryPlan = 'campus_rider';
+                    cf.hallStatus = ownedFirstLeg ? 'owned_pool' : 'open';
+                    cf.deliveryPlan = ownedFirstLeg ? 'owned' : 'campus_rider';
                     cf.handoverMode = '';
                     cf.hallEnteredAt = new Date();
                     continue;
