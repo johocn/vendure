@@ -22,7 +22,7 @@ const feishu_notify_service_1 = require("./feishu/feishu-notify.service");
 const privacy_number_service_1 = require("./privacy-number.service");
 const after_sales_duty_1 = require("./after-sales-duty");
 const loggerCtx = 'CampusSupport';
-exports.TICKET_CATEGORIES = ['order', 'delivery', 'refund', 'invoice', 'other'];
+exports.TICKET_CATEGORIES = ['order', 'delivery', 'refund', 'invoice', 'handover', 'other'];
 exports.TICKET_STATUSES = ['open', 'replied', 'closed'];
 /** 工单来源：顾客提交 / 外部运单异常自动建单 */
 exports.TICKET_SOURCES = ['customer', 'third_party_exception', 'refund_retry_exhausted'];

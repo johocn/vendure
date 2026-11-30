@@ -6,6 +6,7 @@ import { CapacityService } from './capacity.service';
 import { CampusNotifyService } from './campus-notify.service';
 import { FeishuNotifyService } from './feishu/feishu-notify.service';
 import { SlotLockService } from './slot-lock.service';
+import { RelayReservationService } from './relay-reservation.service';
 /** 仍在履约链路上的大厅状态（取消脱厅/回厅/条件状态迁移共用）。
  * 终态（delivered/cancelled/no_rider_final/exception_final）不在其中，任何写入都不应把终态单改回流转态。 */
 export declare const ACTIVE_HALL_STATUSES: string[];
@@ -26,6 +27,8 @@ export declare class HallService {
     private notify?;
     /** M4 跨实例限频（多实例部署时同单重发不串号）；未注入退回进程内 Map */
     private dedupe?;
+    /** R1 接力预约（P0）：交接完成时命中有效预约则货到即派；未注入时保持原入厅逻辑 */
+    private relay?;
     /** 预约单放量窗口：scheduledFor 前 30min 才进入商家确认/抢单大厅（plan 3.1） */
     static readonly SCHEDULE_RELEASE_MIN = 30;
     /** R5 交接码重发限流：同单 10 分钟一次（M4 经 dedupe 跨实例；未注入时退回进程内 Map） */
@@ -33,11 +36,16 @@ export declare class HallService {
     private handoverResendAt;
     constructor(connection: TransactionalConnection, slotLock: SlotLockService, moduleRef: ModuleRef, capacity: CapacityService, feishu?: FeishuNotifyService | undefined, notify?: CampusNotifyService | undefined, 
     /** M4 跨实例限频（多实例部署时同单重发不串号）；未注入退回进程内 Map */
-    dedupe?: CampusDedupeService | undefined);
+    dedupe?: CampusDedupeService | undefined, 
+    /** R1 接力预约（P0）：交接完成时命中有效预约则货到即派；未注入时保持原入厅逻辑 */
+    relay?: RelayReservationService | undefined);
     /** vendure Injector 需由 ModuleRef 构造（Nest 不直接提供 Injector 作为可注入项） */
     private get injector();
     /** 收货楼栋坐标（用于挑最近交接点）；楼栋未配坐标返回 null */
     private resolveDestPoint;
+    /** 交接点当前队列负载（P3-4）：同一路线未完结单按交接点名称聚合。
+     * 多交接点选点时用于轻量负载均衡；查询失败按「无负载」处理（退回纯距离选点）。 */
+    private handoverLoads;
     /** 预约单时段文本（'2026-10-06 11:00-11:30' 或 '11:00-11:30'）解析时长；无法解析返回 null。
      *  支持跨天时段（如 '23:30-00:10'）：结束时间不大于开始时间时视为次日。 */
     static slotSpanMinutes(text: string): number | null;
@@ -55,6 +63,12 @@ export declare class HallService {
     releaseScheduled(ctx: RequestContext, order: Order, cfg: CampusFulfillmentConfig | null): Promise<boolean>;
     /** 放量目标态（put 与调度 job 共用；job 用它在内存里同步订单快照，避免同轮二次误判） */
     static releaseTarget(cf: any, cfg: CampusFulfillmentConfig | null): string;
+    /**
+     * 交接格口分配（P1-2）：按订单快照的交接点名称匹配配置的格口规则，
+     * 统计同渠道同交接点「仍在货架上」的格口（open，或已抢但尚未取货），挑第一个空闲格。
+     * 未配置格口 / 已占满 / 历史脏配置 → null（不阻塞入厅，只是没有格口号）。
+     */
+    private assignHandoverSlot;
     /** 第一段交接完成：订单进校园抢单大厅（R1/R2 接力上楼）。
      * 条件写（CAS）：仅当 hallStatus 仍在 from 集合内（本段确实在途）才入厅并生成交接码，
      * 否则说明订单已被取消/已入厅（并发回调），返回空串由调用方决定是否报错。

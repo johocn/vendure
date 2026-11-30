@@ -126,8 +126,11 @@ let HallShopResolver = class HallShopResolver {
     async campusShopSlots(ctx) {
         return this.config.slotsForShop(ctx);
     }
-    /** 写 activeOrder 的配送目标（分区/楼栋/路线/时段）：按 Owner 校验，游客会话同样可用 */
+    /** 写 activeOrder 的配送目标（分区/楼栋/路线/时段）：需注册登录用户，游客会话拒绝 */
     async campusSetDeliveryTarget(ctx, zoneId, buildingId, route, slotId) {
+        // 外卖业务要求注册用户购买：游客会话没有 activeUserId，直接拦截在结算写配送目标这一步
+        if (!ctx.activeUserId)
+            throw new core_1.UserInputError('外卖下单需先注册并登录');
         return this.config.setDeliveryTarget(ctx, Number(zoneId), Number(buildingId), route, slotId);
     }
     async myRiderEarnings(ctx, skip, take) {

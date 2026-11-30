@@ -102,10 +102,15 @@ let CampusNotifyService = class CampusNotifyService {
                     await this.fallback(ctx, orderId, event, text);
                     return;
                 }
-                const order = await this.connection.getRepository(ctx, core_1.Order).findOne({
-                    where: { id: orderId },
-                    relations: ['customer', 'lines', 'lines.productVariant'],
-                });
+                // join 一次取回，避免多关系 findOne 触发 RelationIdLoader 并行查询同一 pg client
+                const order = await this.connection
+                    .getRepository(ctx, core_1.Order)
+                    .createQueryBuilder('o')
+                    .leftJoinAndSelect('o.customer', 'customer')
+                    .leftJoinAndSelect('o.lines', 'line')
+                    .leftJoinAndSelect('line.productVariant', 'variant')
+                    .where('o.id = :id', { id: orderId })
+                    .getOne();
                 const ssoId = (_b = (_a = order === null || order === void 0 ? void 0 : order.customer) === null || _a === void 0 ? void 0 : _a.customFields) === null || _b === void 0 ? void 0 : _b.ssoId;
                 if (!order || ssoId == null || ssoId === '') {
                     core_1.Logger.debug(`order ${orderId} customer has no ssoId, skip user notify (${event})`, 'CampusNotify');

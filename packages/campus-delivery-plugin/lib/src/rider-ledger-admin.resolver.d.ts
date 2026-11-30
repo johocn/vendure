@@ -14,6 +14,7 @@ export declare class RiderLedgerAdminResolver {
             riderName: string;
             amount: number;
             tip: number;
+            bonus: number;
             status: string;
             createdAt: any;
         }[];

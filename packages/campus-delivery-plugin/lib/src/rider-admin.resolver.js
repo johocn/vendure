@@ -36,6 +36,10 @@ let RiderAdminResolver = class RiderAdminResolver {
     async campusSetRiderFeishuBinding(ctx, customerId, openId, appId) {
         return this.riderService.setFeishuBinding(ctx, Number(customerId), openId, appId);
     }
+    /** 驻点骑手标签（P2-4）：point 为空即清除 */
+    async campusSetRiderStation(ctx, customerId, point) {
+        return this.riderService.setStationPoint(ctx, Number(customerId), point);
+    }
     /** P2-5 骑手合规：登记/更新健康证、保险、背调，返回最新合规判定 */
     async campusUpdateRiderCompliance(ctx, customerId, input) {
         return this.riderService.updateCompliance(ctx, Number(customerId), input);
@@ -91,6 +95,16 @@ __decorate([
     __metadata("design:paramtypes", [core_1.RequestContext, Object, String, String]),
     __metadata("design:returntype", Promise)
 ], RiderAdminResolver.prototype, "campusSetRiderFeishuBinding", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusAuditRider),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('customerId')),
+    __param(2, (0, graphql_1.Args)('point', { nullable: true })),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, String]),
+    __metadata("design:returntype", Promise)
+], RiderAdminResolver.prototype, "campusSetRiderStation", null);
 __decorate([
     (0, graphql_1.Mutation)(),
     (0, core_1.Allow)(permissions_1.CampusPermissions.CampusAuditRider),

@@ -9,8 +9,9 @@ var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ThirdPartyDeliveryService = void 0;
+exports.ThirdPartyDeliveryService = exports.HANDOVER_PHOTO_URL_MAX = exports.HANDOVER_PHOTOS_MAX = void 0;
 exports.nextHallStateAfterHandover = nextHallStateAfterHandover;
+exports.normalizeHandoverPhotos = normalizeHandoverPhotos;
 const common_1 = require("@nestjs/common");
 const core_1 = require("@nestjs/core");
 const core_2 = require("@vendure/core");
@@ -18,6 +19,7 @@ const campus_building_entity_1 = require("./campus-building.entity");
 const campus_fulfillment_config_entity_1 = require("./campus-fulfillment-config.entity");
 const campus_notify_service_1 = require("./campus-notify.service");
 const hall_service_1 = require("./hall.service");
+const relay_reservation_service_1 = require("./relay-reservation.service");
 const route_matrix_1 = require("./route-matrix");
 const loggerCtx = 'ThirdPartyDelivery';
 /** customFields 物理列名（thirdPartyState → customFieldsThirdpartystate） */
@@ -37,6 +39,27 @@ function nextHallStateAfterHandover(handover) {
     if (handover === 'direct_to_user')
         return { hallStatus: 'delivered', deliveryStatus: 'delivered' };
     return { hallStatus: 'open', deliveryStatus: null };
+}
+/** 交接照片上下限（R1 取证）：至少 1 张，最多 6 张，单条 URL 限长 */
+exports.HANDOVER_PHOTOS_MAX = 6;
+exports.HANDOVER_PHOTO_URL_MAX = 500;
+/**
+ * 第一段送达交接证据校验（纯函数，便于单测）：
+ * 商家/自营「已送达交接点」必须带照片，否则丢餐争议无法定责。
+ */
+function normalizeHandoverPhotos(photos) {
+    const list = (photos !== null && photos !== void 0 ? photos : []).map(p => String(p !== null && p !== void 0 ? p : '').trim()).filter(Boolean);
+    if (!list.length)
+        throw new core_2.UserInputError('送达交接点需至少一张交接照片');
+    if (list.length > exports.HANDOVER_PHOTOS_MAX)
+        throw new core_2.UserInputError(`交接照片最多 ${exports.HANDOVER_PHOTOS_MAX} 张`);
+    for (const url of list) {
+        if (url.length > exports.HANDOVER_PHOTO_URL_MAX)
+            throw new core_2.UserInputError('交接照片地址过长');
+        if (!/^https?:\/\//i.test(url))
+            throw new core_2.UserInputError('交接照片地址不合法');
+    }
+    return list;
 }
 let ThirdPartyDeliveryService = class ThirdPartyDeliveryService {
     constructor(connection, hall, notify, moduleRef) {
@@ -183,25 +206,20 @@ let ThirdPartyDeliveryService = class ThirdPartyDeliveryService {
             items: ((_t = order.lines) !== null && _t !== void 0 ? _t : []).map(l => { var _a, _b; return ({ name: (_b = (_a = l.productVariant) === null || _a === void 0 ? void 0 : _a.name) !== null && _b !== void 0 ? _b : '餐品', quantity: l.quantity }); }),
             remark: (_u = cf.note) !== null && _u !== void 0 ? _u : undefined,
         });
+        // 外部快递 ETA（P3-2）：平台下单返回的预计时长 → 落 thirdPartyEta*；
+        // R1/R2 同步刷新第一段 ETA（leg1EtaAt），供预约窗口/骑手卡片/看板统一口径。
+        const etaMinutes = Number(delivery === null || delivery === void 0 ? void 0 : delivery.etaMinutes);
+        const hasEta = Number.isFinite(etaMinutes) && etaMinutes > 0;
+        const etaAt = hasEta ? new Date(Date.now() + etaMinutes * 60000) : null;
         // 落库改条件写（P1-1）：下单与落库之间用户可能已取消（hallStatus 已脱厅或订单 state=Cancelled），
         // 无条件写会把已退款单改回 third_party 复活，并留下孤儿运单（双份运费）。
-        const committed = await this.hall.transitionFrom(oCtx, orderId, ['pending_merchant', 'accepted', 'pending_dispatch', 'third_party'], {
-            deliveryPlan: 'external_courier',
-            handoverMode: (_v = plan.handover) !== null && _v !== void 0 ? _v : '',
-            thirdPartyProvider: provider,
-            thirdPartyDeliveryOrderId: String(delivery.id),
-            thirdPartyNo: (_w = delivery.thirdPartyNo) !== null && _w !== void 0 ? _w : delivery.code,
-            thirdPartyState: delivery.status,
-            thirdPartyDispatchAt: new Date(),
+        const committed = await this.hall.transitionFrom(oCtx, orderId, ['pending_merchant', 'accepted', 'pending_dispatch', 'third_party'], Object.assign(Object.assign({ deliveryPlan: 'external_courier', handoverMode: (_v = plan.handover) !== null && _v !== void 0 ? _v : '', thirdPartyProvider: provider, thirdPartyDeliveryOrderId: String(delivery.id), thirdPartyNo: (_w = delivery.thirdPartyNo) !== null && _w !== void 0 ? _w : delivery.code, thirdPartyState: delivery.status, thirdPartyDispatchAt: new Date(), 
             // 重新推单视为新的外部履约周期：清掉工单关闭回写的异常标记，后续异常可再次告警/建单
-            exceptionResolvedAt: null,
-            handoverPointName: (_x = dropoff.name) !== null && _x !== void 0 ? _x : '',
-            handoverPointAddress: (_y = dropoff.address) !== null && _y !== void 0 ? _y : null,
-            handoverPointLat: dropoff.lat,
-            handoverPointLng: dropoff.lng,
-            hallStatus: 'third_party',
-            campusCause: 'external_dispatched',
-        });
+            exceptionResolvedAt: null, handoverPointName: (_x = dropoff.name) !== null && _x !== void 0 ? _x : '', handoverPointAddress: (_y = dropoff.address) !== null && _y !== void 0 ? _y : null, handoverPointLat: dropoff.lat, handoverPointLng: dropoff.lng, 
+            // 外部 ETA 快照（无 ETA 时置空，避免上一段运单的陈旧值残留）
+            thirdPartyEtaMinutes: hasEta ? Math.round(etaMinutes) : null, thirdPartyEtaAt: etaAt }, (etaAt && (plan.route === 'R1' || plan.route === 'R2')
+            ? { leg1EtaAt: etaAt, leg1EtaSource: 'external' }
+            : {})), { hallStatus: 'third_party', campusCause: 'external_dispatched' }));
         if (!committed) {
             // 订单已取消/已流转：立刻撤回刚创建的外部运单，避免快递按旧单上门取餐
             let revoked = false;
@@ -383,7 +401,9 @@ let ThirdPartyDeliveryService = class ThirdPartyDeliveryService {
             if (next.hallStatus === 'open') {
                 // R1/R2：送达交接点 → 进大厅接力。条件写（仅 third_party）：
                 // 与用户取消并发时不得把已退款单拉回大厅（否则可被抢、被送达、领分成）。
-                const code = await this.hall.enterHallForHandover(oCtx, orderIdNum, 'external_handover', ['third_party'], Object.assign(Object.assign(Object.assign({}, patch), { handoverAt: new Date() }), (String((_g = cf.fulfillmentRoute) !== null && _g !== void 0 ? _g : '') === 'R2' ? { leg1Status: 'arrived_gate' } : {})));
+                const arrivedAt = new Date();
+                const lateReason = (0, relay_reservation_service_1.leg1LateReason)(cf, arrivedAt);
+                const code = await this.hall.enterHallForHandover(oCtx, orderIdNum, 'external_handover', ['third_party'], Object.assign(Object.assign(Object.assign(Object.assign({}, patch), { handoverAt: arrivedAt }), (lateReason ? { leg1LateReason: lateReason } : {})), (String((_g = cf.fulfillmentRoute) !== null && _g !== void 0 ? _g : '') === 'R2' ? { leg1Status: 'arrived_gate' } : {})));
                 if (!code) {
                     core_2.Logger.warn(`订单 ${order.code} 外部送达回调未入厅（订单已取消或状态已变更）`, loggerCtx);
                 }
@@ -477,9 +497,11 @@ let ThirdPartyDeliveryService = class ThirdPartyDeliveryService {
         }
         return { ok: true };
     }
-    /** 第一段（商户 / 自营快递）送达校园交接点：R1/R2 进大厅接力，R3 直接完成 */
-    async completeFirstLeg(ctx, orderId, cause) {
+    /** 第一段（商户 / 自营快递）送达校园交接点：R1/R2 进大厅接力，R3 直接完成。
+     *  照片为送达证据（必填，1-6 张）：与 handoverAt 同语句落库，供丢餐/错拿争议定责。 */
+    async completeFirstLeg(ctx, orderId, cause, photos) {
         var _a, _b, _c;
+        const evidence = normalizeHandoverPhotos(photos);
         const order = await this.orderRepo(ctx).findOne({ where: { id: orderId } });
         if (!order)
             throw new core_2.UserInputError('订单不存在');
@@ -502,6 +524,7 @@ let ThirdPartyDeliveryService = class ThirdPartyDeliveryService {
                 deliveryStatus: 'delivered',
                 deliveredAt: new Date(),
                 handoverAt: new Date(),
+                handoverPhotos: evidence,
                 campusCause: cause,
             });
             if (!done)
@@ -510,10 +533,9 @@ let ThirdPartyDeliveryService = class ThirdPartyDeliveryService {
             return { ok: true, done: true };
         }
         // 条件入厅（仅本段配送中），handoverAt/thirdPartyState 与入厅同语句落库
-        const code = await this.hall.enterHallForHandover(ctx, orderId, cause, [expectedStatus], {
-            handoverAt: new Date(),
-            thirdPartyState: '',
-        });
+        const arrivedAt = new Date();
+        const lateReason = (0, relay_reservation_service_1.leg1LateReason)(cf, arrivedAt);
+        const code = await this.hall.enterHallForHandover(ctx, orderId, cause, [expectedStatus], Object.assign({ handoverAt: arrivedAt, handoverPhotos: evidence, thirdPartyState: '' }, (lateReason ? { leg1LateReason: lateReason } : {})));
         if (!code)
             throw new core_2.UserInputError('第一段已送达或订单状态已变更，请刷新后重试');
         return { ok: true, done: false };

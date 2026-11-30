@@ -48,6 +48,11 @@ export declare class RiderService {
     setRiderStatus(ctx: RequestContext, customerId: number, status: 'approved' | 'suspended' | 'none'): Promise<{
         status: "approved" | "none" | "suspended";
     }>;
+    /** 驻点骑手标签（P2-4）：空值清除，用于排班缺口统计与调度驻点匹配 */
+    setStationPoint(ctx: RequestContext, customerId: number, point?: string | null): Promise<{
+        customerId: string;
+        stationPoint: string | null;
+    }>;
     /** 回收某骑手名下在途任务回大厅（单条条件写，避免逐单先读后写）。
      *  仅活跃流转态 + 仍指派本人 + 未取消的单被重置；已送达/异常终态不受影响。 */
     private reclaimActiveTasks;

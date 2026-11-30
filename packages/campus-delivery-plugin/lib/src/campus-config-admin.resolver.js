@@ -16,18 +16,20 @@ exports.CampusConfigAdminResolver = void 0;
 const graphql_1 = require("@nestjs/graphql");
 const core_1 = require("@vendure/core");
 const campus_config_service_1 = require("./campus-config.service");
+const campus_merchant_store_service_1 = require("./campus-merchant-store.service");
 const errand_service_1 = require("./errand.service");
 const merchant_admin_service_1 = require("./merchant-admin.service");
 const permissions_1 = require("./permissions");
 const shipping_profile_ensure_service_1 = require("./shipping-profile-ensure.service");
 const waimai_store_service_1 = require("./waimai-store.service");
 let CampusConfigAdminResolver = class CampusConfigAdminResolver {
-    constructor(config, errand, stores, profileEnsure, merchant) {
+    constructor(config, errand, stores, profileEnsure, merchant, merchantStores) {
         this.config = config;
         this.errand = errand;
         this.stores = stores;
         this.profileEnsure = profileEnsure;
         this.merchant = merchant;
+        this.merchantStores = merchantStores;
     }
     async campusZones(ctx) {
         return this.config.listZones(ctx);
@@ -36,7 +38,7 @@ let CampusConfigAdminResolver = class CampusConfigAdminResolver {
         return this.config.listBuildings(ctx, zoneId != null ? Number(zoneId) : undefined);
     }
     async campusConfig(ctx) {
-        return this.config.getConfig(ctx);
+        return this.toConfigView(await this.config.getConfig(ctx));
     }
     async campusCreateZone(ctx, name, fee) {
         return this.config.createZone(ctx, name, fee);
@@ -54,7 +56,7 @@ let CampusConfigAdminResolver = class CampusConfigAdminResolver {
         return this.config.updateBuilding(ctx, Number(id), input);
     }
     async campusUpdateConfig(ctx, input) {
-        return this.config.updateConfig(ctx, input);
+        return this.toConfigView(await this.config.updateConfig(ctx, input));
     }
     async campusCreateSlot(ctx, input) {
         return this.config.createSlot(ctx, input);
@@ -81,6 +83,23 @@ let CampusConfigAdminResolver = class CampusConfigAdminResolver {
         this.assertChannelScope(ctx, Number(channelId));
         return this.stores.updateStoreConfig(ctx, Number(channelId), input);
     }
+    /** 商户取货店铺坐标（多商户，p48）：按渠道列出全部店铺（含停用） */
+    async campusMerchantStores(ctx, channelId) {
+        this.assertChannelScope(ctx, Number(channelId));
+        return this.merchantStores.list(ctx, Number(channelId));
+    }
+    async campusCreateMerchantStore(ctx, channelId, input) {
+        this.assertChannelScope(ctx, Number(channelId));
+        return this.merchantStores.create(ctx, Number(channelId), input);
+    }
+    async campusUpdateMerchantStore(ctx, channelId, id, input) {
+        this.assertChannelScope(ctx, Number(channelId));
+        return this.merchantStores.update(ctx, id, Number(channelId), input);
+    }
+    async campusDeleteMerchantStore(ctx, channelId, id) {
+        this.assertChannelScope(ctx, Number(channelId));
+        return this.merchantStores.remove(ctx, id, Number(channelId));
+    }
     /** 运营中心推送/重推外部快递（R2 待推送、R3 外部策略；复用商家侧同源实现，带渠道归属校验） */
     async campusAdminDispatchExternal(ctx, orderId, provider) {
         return this.merchant.dispatchExternal(ctx, orderId, provider);
@@ -93,6 +112,10 @@ let CampusConfigAdminResolver = class CampusConfigAdminResolver {
     async campusEnsureDefaultShippingProfile(ctx, channelId) {
         this.assertChannelScope(ctx, Number(channelId));
         return this.profileEnsure.ensureDefaultShippingProfile(ctx, Number(channelId));
+    }
+    /** JSON 列在 GraphQL 侧按 String 契约下发（前端解析编辑）：避免对象被 String 序列化直接报错 */
+    toConfigView(cfg) {
+        return Object.assign(Object.assign({}, cfg), { deliveryFeeTiers: (cfg === null || cfg === void 0 ? void 0 : cfg.deliveryFeeTiers) ? JSON.stringify(cfg.deliveryFeeTiers) : null, riderIncentive: (cfg === null || cfg === void 0 ? void 0 : cfg.riderIncentive) ? JSON.stringify(cfg.riderIncentive) : null });
     }
     /** 平台超管（跨租户视角）判定：与 cjk wallet-admin 同口径 */
     isPlatformAdmin(ctx) {
@@ -249,6 +272,46 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], CampusConfigAdminResolver.prototype, "campusUpdateStoreConfig", null);
 __decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusConfig),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('channelId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:returntype", Promise)
+], CampusConfigAdminResolver.prototype, "campusMerchantStores", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusConfig),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('channelId')),
+    __param(2, (0, graphql_1.Args)('input')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Object]),
+    __metadata("design:returntype", Promise)
+], CampusConfigAdminResolver.prototype, "campusCreateMerchantStore", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusConfig),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('channelId')),
+    __param(2, (0, graphql_1.Args)('id')),
+    __param(3, (0, graphql_1.Args)('input')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Object, Object]),
+    __metadata("design:returntype", Promise)
+], CampusConfigAdminResolver.prototype, "campusUpdateMerchantStore", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusConfig),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('channelId')),
+    __param(2, (0, graphql_1.Args)('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Object]),
+    __metadata("design:returntype", Promise)
+], CampusConfigAdminResolver.prototype, "campusDeleteMerchantStore", null);
+__decorate([
     (0, graphql_1.Mutation)(),
     (0, core_1.Allow)(permissions_1.CampusPermissions.CampusDispatch),
     __param(0, (0, core_1.Ctx)()),
@@ -283,6 +346,7 @@ exports.CampusConfigAdminResolver = CampusConfigAdminResolver = __decorate([
         errand_service_1.ErrandService,
         waimai_store_service_1.WaimaiStoreService,
         shipping_profile_ensure_service_1.ShippingProfileEnsureService,
-        merchant_admin_service_1.MerchantAdminService])
+        merchant_admin_service_1.MerchantAdminService,
+        campus_merchant_store_service_1.CampusMerchantStoreService])
 ], CampusConfigAdminResolver);
 //# sourceMappingURL=campus-config-admin.resolver.js.map

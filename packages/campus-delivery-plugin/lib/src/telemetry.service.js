@@ -16,6 +16,20 @@ const typeorm_1 = require("typeorm");
 const telemetry_entities_1 = require("./telemetry.entities");
 const telemetry_1 = require("./telemetry");
 const campus_time_1 = require("./campus-time");
+const PLATFORM_AD_EVENTS = [
+    'platform_channel_impression',
+    'platform_channel_click',
+    'platform_banner_impression',
+    'platform_banner_click',
+    'platform_coupon_click',
+    'platform_recommend_impression',
+    'platform_shop_product_click',
+    'platform_hot_product_click',
+    'platform_recommend_order',
+    'platform_ad_impression',
+    'platform_ad_click',
+    'platform_search',
+];
 const TREND_DAYS = 7;
 const TOP_EVENTS = 5;
 /** 公开写入入口的进程内限流（多实例部署时每实例独立计数，仅用于抑制匿名刷写） */
@@ -201,6 +215,164 @@ let TelemetryService = class TelemetryService {
                 createdAt: e.createdAt,
             })),
             totalItems,
+        };
+    }
+    /**
+     * 平台首页投放统计：跨渠道聚合最近 N 条 platform_* 埋点。
+     *
+     * 平台聚合首页跑在默认渠道，而后台管理员常停留在某个店铺渠道；
+     * 若沿用 ctx.channelId 过滤会查不到数据，因此这里刻意不加渠道条件
+     * （查询仅开放给平台运营权限，且事件名限定为平台投放三类）。
+     */
+    async platformAdStats(ctx, take) {
+        const repo = this.connection.getRepository(ctx, telemetry_entities_1.CampusTrackEvent);
+        const rows = await repo.find({
+            where: { eventName: (0, typeorm_1.In)(PLATFORM_AD_EVENTS) },
+            order: { createdAt: 'DESC' },
+            take: Math.min(10000, Math.max(1, Math.floor(take || 5000))),
+        });
+        const impressions = new Map();
+        const clicks = new Map();
+        const banners = new Map();
+        const bannerImpressions = new Map();
+        const couponClicks = new Map();
+        const recommendImpressions = new Map();
+        const recommendClicks = new Map();
+        const recommendOrders = new Map();
+        const recommendRevenue = new Map();
+        const adImpressions = new Map();
+        const adClicks = new Map();
+        const adTitles = new Map();
+        const searchCounts = new Map();
+        const searchZeros = new Map();
+        for (const row of rows) {
+            const props = row.props || {};
+            if (row.eventName === 'platform_channel_impression') {
+                for (const g of String(props.groups || '').split('|').filter(Boolean)) {
+                    impressions.set(g, (impressions.get(g) || 0) + 1);
+                }
+            }
+            else if (row.eventName === 'platform_channel_click') {
+                const g = String(props.group || '');
+                if (g)
+                    clicks.set(g, (clicks.get(g) || 0) + 1);
+            }
+            else if (row.eventName === 'platform_banner_impression') {
+                // Banner 曝光：每次进入平台首页上报本次可见 Banner 标题集合（| 分隔）
+                for (const t of String(props.titles || '').split('|').filter(Boolean)) {
+                    bannerImpressions.set(t, (bannerImpressions.get(t) || 0) + 1);
+                }
+            }
+            else if (row.eventName === 'platform_banner_click') {
+                const t = String(props.title || '');
+                if (t)
+                    banners.set(t, (banners.get(t) || 0) + 1);
+            }
+            else if (row.eventName === 'platform_coupon_click') {
+                // 神券位点击：按券面标题聚合（未配置跳转的点击也计入，反映券位吸引力）
+                const t = String(props.title || '');
+                if (t)
+                    couponClicks.set(t, (couponClicks.get(t) || 0) + 1);
+            }
+            else if (row.eventName === 'platform_recommend_impression') {
+                // 每次上报带该模块本次曝光的商品数，累加得到「商品曝光数」
+                const m = String(props.module || '');
+                const n = Math.max(0, Math.floor(Number(props.items) || 0));
+                if (m && n > 0)
+                    recommendImpressions.set(m, (recommendImpressions.get(m) || 0) + n);
+            }
+            else if (row.eventName === 'platform_shop_product_click') {
+                const m = String(props.module || 'nearby');
+                recommendClicks.set(m, (recommendClicks.get(m) || 0) + 1);
+            }
+            else if (row.eventName === 'platform_hot_product_click') {
+                recommendClicks.set('hot', (recommendClicks.get('hot') || 0) + 1);
+            }
+            else if (row.eventName === 'platform_recommend_order') {
+                // 支付成功后按订单行命中推荐点击上报：orders 记笔数，revenue 累加命中行的成交金额（分）
+                const m = String(props.module || '');
+                if (m) {
+                    recommendOrders.set(m, (recommendOrders.get(m) || 0) + 1);
+                    recommendRevenue.set(m, (recommendRevenue.get(m) || 0) + Math.max(0, Math.round(Number(props.amount) || 0)));
+                }
+            }
+            else if (row.eventName === 'platform_ad_impression') {
+                // 广告位曝光：每条事件对应一个投放，累加得到该投放的曝光数
+                const id = String(props.id || '');
+                if (id) {
+                    adImpressions.set(id, (adImpressions.get(id) || 0) + 1);
+                    const title = String(props.title || '');
+                    if (title)
+                        adTitles.set(id, title);
+                }
+            }
+            else if (row.eventName === 'platform_ad_click') {
+                const id = String(props.id || '');
+                if (id) {
+                    adClicks.set(id, (adClicks.get(id) || 0) + 1);
+                    const title = String(props.title || '');
+                    if (title)
+                        adTitles.set(id, title);
+                }
+            }
+            else if (row.eventName === 'platform_search') {
+                // 搜索词分析：结果页每次搜索上报一条，shops/products 均为 0 记为无结果
+                const keyword = String(props.keyword || '').trim().slice(0, 40);
+                if (keyword) {
+                    searchCounts.set(keyword, (searchCounts.get(keyword) || 0) + 1);
+                    const shops = Math.max(0, Math.floor(Number(props.shops) || 0));
+                    const products = Math.max(0, Math.floor(Number(props.products) || 0));
+                    if (shops === 0 && products === 0) {
+                        searchZeros.set(keyword, (searchZeros.get(keyword) || 0) + 1);
+                    }
+                }
+            }
+        }
+        const keys = new Set([...impressions.keys(), ...clicks.keys()]);
+        const recommendModules = new Set([
+            ...recommendImpressions.keys(),
+            ...recommendClicks.keys(),
+            ...recommendOrders.keys(),
+        ]);
+        const adIds = new Set([...adImpressions.keys(), ...adClicks.keys()]);
+        const bannerTitles = new Set([...bannerImpressions.keys(), ...banners.keys()]);
+        return {
+            totalImpressions: [...impressions.values()].reduce((a, b) => a + b, 0),
+            totalClicks: [...clicks.values()].reduce((a, b) => a + b, 0),
+            groups: [...keys].map(group => ({
+                group,
+                impressions: impressions.get(group) || 0,
+                clicks: clicks.get(group) || 0,
+            })),
+            banners: [...bannerTitles]
+                .map(title => ({
+                title,
+                impressions: bannerImpressions.get(title) || 0,
+                clicks: banners.get(title) || 0,
+            }))
+                .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions),
+            coupons: [...couponClicks.entries()]
+                .map(([title, clicks]) => ({ title, clicks }))
+                .sort((a, b) => b.clicks - a.clicks),
+            recommends: [...recommendModules].map(module => ({
+                module,
+                impressions: recommendImpressions.get(module) || 0,
+                clicks: recommendClicks.get(module) || 0,
+                orders: recommendOrders.get(module) || 0,
+                revenue: recommendRevenue.get(module) || 0,
+            })),
+            ads: [...adIds]
+                .map(id => ({
+                id,
+                title: adTitles.get(id) || id,
+                impressions: adImpressions.get(id) || 0,
+                clicks: adClicks.get(id) || 0,
+            }))
+                .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions),
+            searches: [...searchCounts.entries()]
+                .map(([keyword, count]) => ({ keyword, count, zeroCount: searchZeros.get(keyword) || 0 }))
+                .sort((a, b) => b.count - a.count)
+                .slice(0, 50),
         };
     }
     /** 固定窗口限流：超限返回 false（丢弃本次上报，不抛错） */

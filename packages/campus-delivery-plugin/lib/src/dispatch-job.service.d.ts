@@ -10,6 +10,7 @@ import { HallGrabService } from './hall-grab.service';
 import { HallService } from './hall.service';
 import { ThirdPartyDeliveryService } from './third-party-delivery.service';
 import { RiderCreditService } from './rider-credit.service';
+import { RelayReservationService } from './relay-reservation.service';
 import { SupportService } from './support.service';
 /**
  * A4 方案二：第一段是否已履约（餐/包裹已到校园交接点）。
@@ -34,6 +35,8 @@ export declare class DispatchJobService implements OnApplicationShutdown {
     private support?;
     /** M4 跨实例去重/计数（多实例下告警限频与取消失败计数共享）；未注入退回进程内 Map */
     private dedupe?;
+    /** R1 接力（P0）：过期预约释放 + 交接点滞留升级；未注入时跳过 */
+    private relay?;
     /** 统一兜底调度器（单飞 / unref / 优雅关闭由 PeriodicFallback 统一保证） */
     private fallback;
     private running;
@@ -45,6 +48,8 @@ export declare class DispatchJobService implements OnApplicationShutdown {
     private externalCancelFails;
     /** 轨迹清理上次执行时间（跨渠道全局，每 6h 一次） */
     private lastLocationCleanupAt;
+    /** 调度 2.0 骑手画像缓存（每渠道独立 TTL，服务刚启动时为空按中性值评分） */
+    private riderScoreCache;
     /** 外部异常告警去重 TTL（进程内幂等，pm2 单实例足够；多实例需换 Redis/DB） */
     private static readonly EXTERNAL_EXCEPTION_ALERT_TTL_MS;
     /** §6 外部运单异常态告警去重 key（单号:外部运单号）→ 首次告警时间，状态恢复后移除 */
@@ -60,7 +65,9 @@ export declare class DispatchJobService implements OnApplicationShutdown {
     /** R7：外部运单异常自动建工单（同插件服务，平台 ctx 可用） */
     support?: SupportService | undefined, 
     /** M4 跨实例去重/计数（多实例下告警限频与取消失败计数共享）；未注入退回进程内 Map */
-    dedupe?: CampusDedupeService | undefined);
+    dedupe?: CampusDedupeService | undefined, 
+    /** R1 接力（P0）：过期预约释放 + 交接点滞留升级；未注入时跳过 */
+    relay?: RelayReservationService | undefined);
     /** 外部异常告警去重：按「单号:运单号」保留 24h（DB 去重表跨实例；无 dedupe 时退回进程内 Map） */
     private shouldAlertExternalException;
     /** 取消失败计数 +1（多实例共享；返回连续失败轮次） */
@@ -76,6 +83,15 @@ export declare class DispatchJobService implements OnApplicationShutdown {
     private tick;
     /** 骑手轨迹过期清理（P8-4）：保留 30 天，避免位置表无限增长。失败只告警不影响调度。 */
     private cleanupRiderLocations;
+    /**
+     * 调度 2.0 骑手画像（P2-1）：近 30 天准点率、楼栋熟练度、最近位置。
+     * 三段聚合各自容错：任一查询失败只丢该维度（评分按中性值回退），不影响派单主流程。
+     */
+    private loadRiderScoreStats;
+    /** 有效接力预约的骑手 id（P2-1 预约与强派仲裁）：预约未过期时优先派给预约骑手 */
+    private activeReservedRider;
+    /** 取货点坐标（调度顺路度用）：接力单=交接点，其余=取货店铺快照；无有效坐标返回 null */
+    private pickupPointOf;
     /**
      * 按渠道加扫描锁：多实例幂等（pm2 多进程/多副本时同一渠道同一轮只允许一个实例扫描），
      * 同时把渠道间故障隔离——单渠道扫描抛错不再中断其余渠道（上一版全局锁整体串行，渠道多时
@@ -135,6 +151,16 @@ export declare class DispatchJobService implements OnApplicationShutdown {
     private timeoutAttribution;
     /** 即时单（无 deliverySlotId）打包时间窗：入厅时间差 ≤10min 视为顺路 */
     private static readonly ROUTE_IMM_WINDOW_MIN;
+    /** 第一段波次（P1-4）：同店铺+同交接点的 R1 商户超时转自营单，在该窗口内共用一个波次组 id */
+    private static readonly WAVE_WINDOW_MS;
+    /** 波次组缓存：key = 渠道|店铺|交接点 → 最近一次波次 id 与时间戳 */
+    private waveCache;
+    /**
+     * 第一段波次组 id（P1-4）：同商户、同交接点的 R1 单在 10 分钟窗口内共用组 id，
+     * 自营骑手可一次接走整组（H5 按 routeGroupId 聚合展示 + 批量接单）。
+     * 窗口过期后重开新组，避免不同时段的单被长期绑在一起。
+     */
+    private waveGroupId;
     /**
      * T1.5 多单顺路打包（plan 3.3）：同渠道 hallStatus='open' 的 R1/R3 配送单
      * （errand 跑腿单性质不同不打包）按「同楼栋 + 同时段」分桶：

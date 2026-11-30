@@ -35,6 +35,14 @@ __decorate([
     __metadata("design:type", Number)
 ], RiderEarning.prototype, "tip", void 0);
 __decorate([
+    (0, typeorm_1.Column)({ type: 'int', default: 0 }),
+    __metadata("design:type", Number)
+], RiderEarning.prototype, "bonus", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: 'varchar', length: 255, nullable: true }),
+    __metadata("design:type", Object)
+], RiderEarning.prototype, "bonusNote", void 0);
+__decorate([
     (0, typeorm_1.Column)({ default: 'credited' }),
     __metadata("design:type", String)
 ], RiderEarning.prototype, "status", void 0);

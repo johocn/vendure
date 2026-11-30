@@ -19,6 +19,47 @@ export interface AdminListOptions {
     /** 事件名精确过滤 / 错误等级过滤 */
     filter?: string;
 }
+/** 平台首页投放统计（跨渠道聚合，见 platformAdStats 注释） */
+export interface PlatformAdStats {
+    totalImpressions: number;
+    totalClicks: number;
+    groups: Array<{
+        group: string;
+        impressions: number;
+        clicks: number;
+    }>;
+    banners: Array<{
+        title: string;
+        impressions: number;
+        clicks: number;
+    }>;
+    /** 神券位点击：title 为券面标题（未配置跳转也有点击兴趣记录） */
+    coupons: Array<{
+        title: string;
+        clicks: number;
+    }>;
+    /** 推荐商品曝光/点击/下单：module = nearby / likes / hot / shop_hot / similar，impressions 为商品曝光数，revenue 单位分 */
+    recommends: Array<{
+        module: string;
+        impressions: number;
+        clicks: number;
+        orders: number;
+        revenue: number;
+    }>;
+    /** 首页广告位投放：id 为投放维度，impressions 为曝光数（每次曝光上报一条） */
+    ads: Array<{
+        id: string;
+        title: string;
+        impressions: number;
+        clicks: number;
+    }>;
+    /** 搜索词分析：count 搜索次数，zeroCount 无结果次数（按搜索次数降序，限前 50） */
+    searches: Array<{
+        keyword: string;
+        count: number;
+        zeroCount: number;
+    }>;
+}
 /**
  * 每日每渠道写入预算（M2）：进程内限流可被轮换 IP / 多实例放大绕过，
  * 这里按「当日已入库行数」加一道跨实例兜底，超限后匿名写入直接丢弃。
@@ -71,6 +112,14 @@ export declare class TelemetryService {
         }[];
         totalItems: number;
     }>;
+    /**
+     * 平台首页投放统计：跨渠道聚合最近 N 条 platform_* 埋点。
+     *
+     * 平台聚合首页跑在默认渠道，而后台管理员常停留在某个店铺渠道；
+     * 若沿用 ctx.channelId 过滤会查不到数据，因此这里刻意不加渠道条件
+     * （查询仅开放给平台运营权限，且事件名限定为平台投放三类）。
+     */
+    platformAdStats(ctx: RequestContext, take?: number): Promise<PlatformAdStats>;
     /** 固定窗口限流：超限返回 false（丢弃本次上报，不抛错） */
     private allowRate;
     private pruneRateWindows;

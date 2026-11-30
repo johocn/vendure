@@ -30,6 +30,11 @@ export interface HandoverPointConfig {
     lng: number;
     /** 兜底默认点：订单无可定位坐标时使用；每条路线最多一个生效 */
     isDefault?: boolean;
+    /** 交接格口（P1）：[{prefix:'A',count:10}] → A-01..A-10，送达时按占用分配 */
+    slots?: Array<{
+        prefix: string;
+        count: number;
+    }>;
 }
 export interface RouteConfig {
     /** 按路线配置第一段承运方（只有 R1/R3 生效），未配置用默认值 */
@@ -85,19 +90,27 @@ export declare function haversineMeters(a: {
     lat: number;
     lng: number;
 }): number;
+/** 多交接点选择的可选负载参数（P3-4）：距离为主权重，队列只做小幅修正 */
+export interface HandoverPointLoads {
+    /** 交接点名称 → 当前未完结单量（入厅/在途） */
+    loads?: Record<string, number>;
+    /** 每单折算的距离惩罚（米，默认 60）；最多计 3 单，避免队列压过距离 */
+    queuePenaltyMeters?: number;
+}
 /**
- * 选交接点：有收货坐标取最近；否则取默认点；再否则取第一个。
+ * 选交接点：有收货坐标时按「距离 + 队列惩罚」取最优；否则取默认点；再否则取第一个。
+ * 队列惩罚 = min(3, 未完结单量) × queuePenaltyMeters，未传 loads 时退化为纯最近距离（行为不变）。
  * 都缺返回 null（调用方按「未配置交接点」降级处理，禁止用 (0,0) 派单）。
  */
 export declare function selectHandoverPoint(route: CampusRoute, cfg: RouteConfig, dest?: {
     lat: number;
     lng: number;
-} | null): GeoPointLike | null;
+} | null, opts?: HandoverPointLoads): GeoPointLike | null;
 /** 该路线选中的交接点（未配置返回 null，由调用方报「未配置交接点」） */
 export declare function resolveHandoverPoint(route: CampusRoute, cfg: RouteConfig, dest?: {
     lat: number;
     lng: number;
-} | null): GeoPointLike | null;
+} | null, opts?: HandoverPointLoads): GeoPointLike | null;
 /** 外部快递的收货点：R1/R2 打本路线交接点；R3 直送打用户地址；R4 无配送 */
 export declare function resolveDropoff(route: CampusRoute, plan: RoutePlan, cfg: RouteConfig, userPoint: GeoPointLike, dest?: {
     lat: number;

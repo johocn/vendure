@@ -21,6 +21,9 @@ const delivery_slot_entity_1 = require("./delivery-slot.entity");
 const delivery_fee_tiers_1 = require("./delivery-fee-tiers");
 const closure_calendar_1 = require("./closure-calendar");
 const route_matrix_1 = require("./route-matrix");
+const handover_slot_1 = require("./handover-slot");
+const rider_incentive_1 = require("./rider-incentive");
+const campus_merchant_store_entity_1 = require("./campus-merchant-store.entity");
 /** 本地日期 YYYY-MM-DD（slotDate 为本地日期字符串，勿用 UTC 的 toISOString） */
 function localDateStr(d) {
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -179,7 +182,7 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
         return cfg;
     }
     async updateConfig(ctx, patch) {
-        var _a;
+        var _a, _b, _c;
         const cfg = await this.getConfig(ctx);
         const unknown = Object.keys(patch !== null && patch !== void 0 ? patch : {}).filter(k => !CampusConfigService_1.WRITABLE_FIELDS.has(k));
         if (unknown.length) {
@@ -291,6 +294,15 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
                 throw new core_1.UserInputError(`${field} 必须是对象`);
             }
         }
+        // 骑手动态激励（P3-1）：严格校验并归一，脏结构直接拒绝（避免 JSON 列写坏后静默不发奖）
+        if (patch.riderIncentive !== undefined) {
+            try {
+                patch.riderIncentive = (0, rider_incentive_1.normalizeRiderIncentive)(patch.riderIncentive);
+            }
+            catch (e) {
+                throw new core_1.UserInputError((e === null || e === void 0 ? void 0 : e.message) || '骑手激励配置不合法');
+            }
+        }
         // 配送费阶梯（P3-4）：接受数组或 JSON 字符串，统一严格校验后存数组
         if (patch.deliveryFeeTiers !== undefined) {
             try {
@@ -316,6 +328,15 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
                         || !Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lng))) {
                         throw new core_1.UserInputError(`交接点 ${route} 坐标不合法`);
                     }
+                    // 格口（P1）：非数组/前缀重复/数量越界直接拒绝，并回写归一值（前缀大写去空格）
+                    if (p.slots !== undefined && p.slots !== null) {
+                        try {
+                            p.slots = (0, handover_slot_1.normalizeHandoverSlots)(p.slots);
+                        }
+                        catch (e) {
+                            throw new core_1.UserInputError(`交接点 ${route}/${String((_a = p.name) !== null && _a !== void 0 ? _a : '').trim() || '未命名'} 格口配置不合法：${(_b = e === null || e === void 0 ? void 0 : e.message) !== null && _b !== void 0 ? _b : e}`);
+                        }
+                    }
                 }
             }
         }
@@ -326,7 +347,7 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
         const touchesRoutePrereq = patch.routesEnabled !== undefined
             || patch.storeLat !== undefined || patch.storeLng !== undefined
             || patch.handoverPoints !== undefined;
-        const nextRoutes = (patch.routesEnabled !== undefined ? patch.routesEnabled : (_a = cfg.routesEnabled) !== null && _a !== void 0 ? _a : []);
+        const nextRoutes = (patch.routesEnabled !== undefined ? patch.routesEnabled : (_c = cfg.routesEnabled) !== null && _c !== void 0 ? _c : []);
         if (touchesRoutePrereq && nextRoutes.includes('R1')) {
             const points = patch.handoverPoints !== undefined ? patch.handoverPoints : cfg.handoverPoints;
             if (!(0, route_matrix_1.listHandoverPoints)('R1', { handoverPoints: points }).length) {
@@ -345,7 +366,30 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
             }
         }
         Object.assign(cfg, patch);
-        return this.dataSource.getRepository(campus_fulfillment_config_entity_1.CampusFulfillmentConfig).save(cfg);
+        const saved = await this.dataSource.getRepository(campus_fulfillment_config_entity_1.CampusFulfillmentConfig).save(cfg);
+        await this.syncEconFieldsToChannel(saved);
+        return saved;
+    }
+    /** 把校园履约配置里的经济字段同步到渠道自定义字段，供平台首页统一读取 */
+    async syncEconFieldsToChannel(cfg) {
+        var _a, _b, _c, _d, _e;
+        try {
+            const repo = this.dataSource.getRepository(core_1.Channel);
+            const channel = await repo.findOne({ where: { id: cfg.channelId } });
+            if (!channel)
+                return;
+            const cf = Object.assign({}, ((_a = channel.customFields) !== null && _a !== void 0 ? _a : {}));
+            cf.deliveryFee = (_b = cfg.deliveryFee) !== null && _b !== void 0 ? _b : null;
+            cf.freeShippingThreshold = (_c = cfg.freeShippingThreshold) !== null && _c !== void 0 ? _c : null;
+            cf.deliveryMinutes = (_d = cfg.deliveryMinutes) !== null && _d !== void 0 ? _d : null;
+            cf.minOrderAmount = (_e = cfg.minOrderAmount) !== null && _e !== void 0 ? _e : null;
+            await repo.update(cfg.channelId, { customFields: cf });
+        }
+        catch (e) {
+            // 同步失败不回滚主配置；由回填任务或下次保存修复
+            // eslint-disable-next-line no-console
+            console.error('[CampusConfig] sync econ fields failed:', e === null || e === void 0 ? void 0 : e.message);
+        }
     }
     async createSlot(ctx, input) {
         const slotDate = normalizeSlotDate(input.slotDate);
@@ -461,7 +505,22 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
                 throw new core_1.UserInputError('该配送路线当前不可用');
             }
             if (route === 'R2') {
-                if (cfg.storeLat == null || cfg.storeLng == null) {
+                // 多商户（p48）：任一启用店铺有坐标，或渠道兜底坐标存在，即可走 R2
+                let hasPickup = cfg.storeLat != null && cfg.storeLng != null;
+                if (!hasPickup) {
+                    try {
+                        const storeRepo = this.dataSource.getRepository(campus_merchant_store_entity_1.CampusMerchantStore);
+                        const enabledStores = storeRepo
+                            ? await storeRepo.count({ where: { channelId: ctx.channelId, enabled: true } })
+                            : 0;
+                        hasPickup = enabledStores > 0;
+                    }
+                    catch (_c) {
+                        // 店铺表未就绪时不阻断路线选择，退回渠道兜底坐标判断
+                        hasPickup = false;
+                    }
+                }
+                if (!hasPickup) {
                     throw new core_1.UserInputError('该配送路线当前不可用');
                 }
                 if (!(0, route_matrix_1.listHandoverPoints)('R2', cfg).length) {
@@ -543,6 +602,8 @@ CampusConfigService.WRITABLE_FIELDS = new Set([
     'notifyTemplateAddressChanged', 'h5BaseUrl', 'printMode', 'routeFirstLeg', 'handoverPoints',
     'providerShopNo', 'merchantAcceptMinutes', 'externalPushTimeoutMinutes', 'externalFallbackMinutes',
     'storeLat', 'storeLng', 'dynamicPricing', 'shiftCheckEnabled', 'blacklistAutoCancelCount',
+    // P3-1 骑手动态激励（高峰/预约兑现/冲单奖）
+    'riderIncentive',
     // P2-4 无人配送通道（接口占位）
     'unmannedDeliveryEnabled', 'unmannedDeliveryProvider', 'unmannedDeliveryEndpoint', 'unmannedDeliveryKey',
 ]);

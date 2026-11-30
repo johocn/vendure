@@ -15,13 +15,15 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.SupportShopResolver = void 0;
 const graphql_1 = require("@nestjs/graphql");
 const core_1 = require("@vendure/core");
+const campus_route_plan_service_1 = require("./campus-route-plan.service");
 const rider_ops_service_1 = require("./rider-ops.service");
 const support_service_1 = require("./support.service");
 /** C 端：客服工单 / 骑手申诉 / 骑手评分 / 我的班次 / 配送导航 */
 let SupportShopResolver = class SupportShopResolver {
-    constructor(support, riderOps) {
+    constructor(support, riderOps, routePlan) {
         this.support = support;
         this.riderOps = riderOps;
+        this.routePlan = routePlan;
     }
     async campusMySupportTickets(ctx, skip, take) {
         return this.support.myTickets(ctx, skip, take);
@@ -51,6 +53,14 @@ let SupportShopResolver = class SupportShopResolver {
     }
     async campusRiderNav(ctx, orderId) {
         return this.riderOps.riderNav(ctx, orderId);
+    }
+    /** 多单路径排序（先取后送）：不传参=当前骑手全部在途单；可按路线组或指定订单规划 */
+    async campusRiderRoutePlan(ctx, groupId, orderIds) {
+        return this.routePlan.planForRider(ctx, { groupId, orderIds });
+    }
+    /** 多单全程路线折线：与路线排序同源，返回可直接绘制的多站路径 */
+    async campusRiderRouteTrack(ctx, groupId, orderIds) {
+        return this.routePlan.trackForRider(ctx, { groupId, orderIds });
     }
 };
 exports.SupportShopResolver = SupportShopResolver;
@@ -146,8 +156,30 @@ __decorate([
     __metadata("design:paramtypes", [core_1.RequestContext, Object]),
     __metadata("design:returntype", Promise)
 ], SupportShopResolver.prototype, "campusRiderNav", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)({ name: 'groupId', type: () => graphql_1.ID, nullable: true })),
+    __param(2, (0, graphql_1.Args)({ name: 'orderIds', type: () => [graphql_1.ID], nullable: true })),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Array]),
+    __metadata("design:returntype", Promise)
+], SupportShopResolver.prototype, "campusRiderRoutePlan", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)({ name: 'groupId', type: () => graphql_1.ID, nullable: true })),
+    __param(2, (0, graphql_1.Args)({ name: 'orderIds', type: () => [graphql_1.ID], nullable: true })),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Array]),
+    __metadata("design:returntype", Promise)
+], SupportShopResolver.prototype, "campusRiderRouteTrack", null);
 exports.SupportShopResolver = SupportShopResolver = __decorate([
     (0, graphql_1.Resolver)(),
-    __metadata("design:paramtypes", [support_service_1.SupportService, rider_ops_service_1.RiderOpsService])
+    __metadata("design:paramtypes", [support_service_1.SupportService,
+        rider_ops_service_1.RiderOpsService,
+        campus_route_plan_service_1.CampusRoutePlanService])
 ], SupportShopResolver);
 //# sourceMappingURL=support-shop.resolver.js.map

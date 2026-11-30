@@ -34,6 +34,8 @@ export declare class CampusConfigService {
     /** 整型配置的取值范围（分钟/百分比/分） */
     private static readonly INT_RANGES;
     updateConfig(ctx: RequestContext, patch: Partial<CampusFulfillmentConfig>): Promise<CampusFulfillmentConfig>;
+    /** 把校园履约配置里的经济字段同步到渠道自定义字段，供平台首页统一读取 */
+    private syncEconFieldsToChannel;
     createSlot(ctx: RequestContext, input: {
         slotDate: string;
         startTime: string;

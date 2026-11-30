@@ -1143,6 +1143,10 @@ export declare class MerchantAdminService {
     acceptOrder(ctx: RequestContext, orderId: ID): Promise<{
         ok: boolean;
     }>;
+    /** 商户无法自送：R1 第一段改为邻达帮（自营）配送；出餐完成后才进入自营池等骑手接单 */
+    requestOwned(ctx: RequestContext, orderId: ID): Promise<{
+        ok: boolean;
+    }>;
     /** 接单内核（手动/自动共用）：条件写防并发 + 用户通知 + 接单即出票；返回是否真正迁移成功 */
     transitionToAccepted(ctx: RequestContext, orderId: ID, trigger: 'manual' | 'auto'): Promise<boolean>;
     /** 商家拒单/商品缺货：接单前（pending_merchant）或备餐中（accepted）可拒，
@@ -1194,13 +1198,13 @@ export declare class MerchantAdminService {
     pickupOwned(ctx: RequestContext, orderId: ID): Promise<{
         ok: boolean;
     }>;
-    /** R1：商户把餐送到校园交接点 → 传信者接力 */
-    markHandoverArrived(ctx: RequestContext, orderId: ID): Promise<{
+    /** R1：商户把餐送到校园交接点 → 传信者接力（必须上传交接照片作为送达证据） */
+    markHandoverArrived(ctx: RequestContext, orderId: ID, photos?: string[]): Promise<{
         ok: boolean;
         done: boolean;
     }>;
     /** 自营快递送达（R1/R2 到交接点，R3 到学生） */
-    markOwnedArrived(ctx: RequestContext, orderId: ID): Promise<{
+    markOwnedArrived(ctx: RequestContext, orderId: ID, photos?: string[]): Promise<{
         ok: boolean;
         done: boolean;
     }>;

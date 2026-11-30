@@ -199,6 +199,51 @@ let HallGrabService = class HallGrabService {
             .filter((x) => x !== null);
     }
     /**
+     * 自营任务池（骑手端「自营任务」入口）：跨营业渠道 owned_pool 单。
+     * 口径与 hallAll 一致，仅 hallStatus 不同；返回结构复用 CampusHallOrder（channelId/channelName）。
+     */
+    async ownedPoolAll(ctx) {
+        const configs = await this.connection.getRepository(ctx, campus_fulfillment_config_entity_1.CampusFulfillmentConfig).find();
+        const paused = new Set(configs.filter(c => c.paused).map(c => Number(c.channelId)));
+        const channels = await this.connection.getRepository(ctx, core_1.Channel).find();
+        const stores = channels.filter(ch => ch.code !== '__default_channel__'
+            && configs.some(c => Number(c.channelId) === Number(ch.id))
+            && !paused.has(Number(ch.id)));
+        if (!stores.length)
+            return [];
+        const orders = await this.connection
+            .getRepository(ctx, core_1.Order)
+            .createQueryBuilder('order')
+            .leftJoinAndSelect('order.channels', 'channel')
+            .where('channel.id IN (:...ids)', { ids: stores.map(s => s.id) })
+            .andWhere('order.customFields.hallStatus = :s', { s: 'owned_pool' })
+            .andWhere('order.state != :cancelled', { cancelled: 'Cancelled' })
+            .orderBy('order.createdAt', 'ASC')
+            .take(HALL_ALL_LIMIT)
+            .getMany();
+        if (orders.length >= HALL_ALL_LIMIT) {
+            core_1.Logger.warn(`ownedPoolAll truncated at ${HALL_ALL_LIMIT} owned_pool orders`, 'CampusHall');
+        }
+        return this.sortHall(orders)
+            .map(o => {
+            var _a;
+            const hit = stores.find(s => { var _a; return ((_a = o.channels) !== null && _a !== void 0 ? _a : []).some(c => Number(c.id) === Number(s.id)); });
+            if (!hit)
+                return null;
+            return {
+                id: o.id,
+                code: o.code,
+                total: o.total,
+                shipping: o.shipping,
+                createdAt: o.createdAt,
+                channelId: String(hit.id),
+                channelName: hit.code,
+                customFields: ((_a = o.customFields) !== null && _a !== void 0 ? _a : {}),
+            };
+        })
+            .filter((x) => x !== null);
+    }
+    /**
      * P3-1 接单班次联动：店铺开启 shiftCheckEnabled 后，骑手仅能在后台登记的排班时段内抢单。
      * 默认关闭（不改变既有抢单行为）；跨零点班次按「开始日 + 次日结束」判定。
      */

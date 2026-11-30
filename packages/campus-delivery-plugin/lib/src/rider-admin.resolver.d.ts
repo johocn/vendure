@@ -18,6 +18,11 @@ export declare class RiderAdminResolver {
      * open_id 是飞书应用维度标识，必须与 appId 成对绑定；appId 缺省取骑手应用环境变量。
      * 抢单回调按「appId + open_id」反查 Customer，绑定错人时运营先解绑再绑正确账号。 */
     campusSetRiderFeishuBinding(ctx: RequestContext, customerId: ID, openId?: string, appId?: string): Promise<boolean>;
+    /** 驻点骑手标签（P2-4）：point 为空即清除 */
+    campusSetRiderStation(ctx: RequestContext, customerId: ID, point?: string): Promise<{
+        customerId: string;
+        stationPoint: string | null;
+    }>;
     /** P2-5 骑手合规：登记/更新健康证、保险、背调，返回最新合规判定 */
     campusUpdateRiderCompliance(ctx: RequestContext, customerId: ID, input: RiderCompliancePatch): Promise<import("./rider-compliance").RiderComplianceResult & {
         customerId: number;

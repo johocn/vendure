@@ -251,6 +251,10 @@ __decorate([
     __metadata("design:type", Object)
 ], CampusFulfillmentConfig.prototype, "dynamicPricing", void 0);
 __decorate([
+    (0, typeorm_1.Column)({ type: 'simple-json', nullable: true }),
+    __metadata("design:type", Object)
+], CampusFulfillmentConfig.prototype, "riderIncentive", void 0);
+__decorate([
     (0, typeorm_1.Column)({ default: false }),
     __metadata("design:type", Boolean)
 ], CampusFulfillmentConfig.prototype, "shiftCheckEnabled", void 0);

@@ -21,6 +21,7 @@ export declare class RiderLedgerService {
             riderName: string;
             amount: number;
             tip: number;
+            bonus: number;
             status: string;
             createdAt: any;
         }[];

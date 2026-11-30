@@ -16,13 +16,25 @@ exports.RiderTaskShopResolver = void 0;
 const graphql_1 = require("@nestjs/graphql");
 const core_1 = require("@vendure/core");
 const r2_mark_service_1 = require("./r2-mark.service");
+const hall_grab_service_1 = require("./hall-grab.service");
 const hall_service_1 = require("./hall.service");
 const rider_task_service_1 = require("./rider-task.service");
+const relay_reservation_service_1 = require("./relay-reservation.service");
 let RiderTaskShopResolver = class RiderTaskShopResolver {
-    constructor(riderTaskService, r2Mark, hall) {
+    constructor(riderTaskService, r2Mark, hall, hallGrab, relay) {
         this.riderTaskService = riderTaskService;
         this.r2Mark = r2Mark;
         this.hall = hall;
+        this.hallGrab = hallGrab;
+        this.relay = relay;
+    }
+    /** 接力预约看板（P0）：第一段 ETA 进入 15 分钟窗口的 R1/R2 单 + 本人已预约单 */
+    async campusRelayBoard(ctx) {
+        return this.relay.board(ctx);
+    }
+    /** 自营任务池（骑手端自营入口）：跨营业渠道 owned_pool 单，未认证骑手被 assertApprovedRider 拒绝 */
+    async campusOwnedPoolAll(ctx) {
+        return this.hallGrab.ownedPoolAll(ctx);
     }
     /** 需登录骑手：service 内部 assertApprovedRider，未登录/未批准/信用分不足抛 ForbiddenError。 */
     async campusMyTasks(ctx, status) {
@@ -32,6 +44,10 @@ let RiderTaskShopResolver = class RiderTaskShopResolver {
     async campusRiderCustomerContact(ctx, orderId) {
         return this.riderTaskService.customerContact(ctx, orderId);
     }
+    /** 送达前 COD 应收金额（分）：仅本单骑手可查，非 COD 单 required=false */
+    async campusRiderCodInfo(ctx, orderId) {
+        return this.riderTaskService.codInfo(ctx, orderId);
+    }
     /** 需登录：仅下单人本人可查（service 内归属校验） */
     async campusOrderRider(ctx, orderId) {
         return this.riderTaskService.orderRider(ctx, orderId);
@@ -40,16 +56,37 @@ let RiderTaskShopResolver = class RiderTaskShopResolver {
     async campusTaskHandoverCode(ctx, orderId) {
         return this.riderTaskService.handoverCode(ctx, orderId);
     }
-    /** 开始配送：接力单（R1/R2）需传交接码，service 内校验。 */
-    async campusStartTask(ctx, orderId, code) {
-        return this.riderTaskService.start(ctx, orderId, code);
+    /** 开始配送：接力单（R1/R2）需传交接码；争议/滞留单需传取货照片（P1-6）。 */
+    async campusStartTask(ctx, orderId, code, photos) {
+        return this.riderTaskService.start(ctx, orderId, code, photos);
+    }
+    /** 同交接点批量取货（P1-3）：逐单校验交接码，返回逐单结果（单条失败不影响其余） */
+    async campusBatchStartTasks(ctx, orders) {
+        return this.riderTaskService.batchStart(ctx, orders !== null && orders !== void 0 ? orders : []);
     }
     /** 转单回大厅；已取货必须拍照交接。错误语义：未登录/非本人 ForbiddenError，状态/缺照片 UserInputError。 */
     async campusTransferTask(ctx, orderId, photos, note) {
         return this.riderTaskService.transfer(ctx, orderId, photos, note);
     }
+    /** 骑手接自营任务：owned_pool → owned_dispatched 并绑定本人（含渠道归属校验）。 */
+    async campusRiderAcceptOwned(ctx, orderId) {
+        return this.riderTaskService.acceptOwnedTask(ctx, orderId);
+    }
+    /** 自营单送达：R1/R2 到校园交接点入厅接力；R3 直送学生（拍照 + 分成）。 */
+    async campusRiderOwnedArrived(ctx, orderId, photos, note) {
+        return this.riderTaskService.ownedArrived(ctx, orderId, photos, note);
+    }
     async campusDeliverTask(ctx, orderId, photos, note, cashAmount) {
         return this.riderTaskService.deliver(ctx, orderId, photos, note, cashAmount);
+    }
+    /** 预约接力（P0）：订单保持前段状态、对该骑手独占；货到交接点后自动转为指派 */
+    async campusReserveRelay(ctx, orderId) {
+        return this.relay.reserve(ctx, orderId);
+    }
+    /** 释放本人接力预约（货到前有效；货已到需直接取货或转单） */
+    async campusReleaseRelay(ctx, orderId) {
+        const res = await this.relay.releaseByRider(ctx, orderId);
+        return !!res.ok;
     }
     /** 骑手位置上报（配送中 10s 一次）：本人 + assigned/in_progress 才写，送达/转单由 service 清除。 */
     async campusRiderReportLocation(ctx, orderId, lat, lng) {
@@ -80,6 +117,22 @@ __decorate([
     (0, graphql_1.Query)(),
     (0, core_1.Allow)(core_1.Permission.Authenticated),
     __param(0, (0, core_1.Ctx)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext]),
+    __metadata("design:returntype", Promise)
+], RiderTaskShopResolver.prototype, "campusRelayBoard", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext]),
+    __metadata("design:returntype", Promise)
+], RiderTaskShopResolver.prototype, "campusOwnedPoolAll", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
     __param(1, (0, graphql_1.Args)('status', { nullable: true })),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [core_1.RequestContext, String]),
@@ -94,6 +147,15 @@ __decorate([
     __metadata("design:paramtypes", [core_1.RequestContext, Object]),
     __metadata("design:returntype", Promise)
 ], RiderTaskShopResolver.prototype, "campusRiderCustomerContact", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('orderId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:returntype", Promise)
+], RiderTaskShopResolver.prototype, "campusRiderCodInfo", null);
 __decorate([
     (0, graphql_1.Query)(),
     (0, core_1.Allow)(core_1.Permission.Authenticated),
@@ -118,10 +180,21 @@ __decorate([
     __param(0, (0, core_1.Ctx)()),
     __param(1, (0, graphql_1.Args)('orderId')),
     __param(2, (0, graphql_1.Args)('code', { nullable: true })),
+    __param(3, (0, graphql_1.Args)('photos', { nullable: true, type: () => [String] })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [core_1.RequestContext, Object, String]),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, String, Array]),
     __metadata("design:returntype", Promise)
 ], RiderTaskShopResolver.prototype, "campusStartTask", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('orders')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext,
+        Array]),
+    __metadata("design:returntype", Promise)
+], RiderTaskShopResolver.prototype, "campusBatchStartTasks", null);
 __decorate([
     (0, graphql_1.Mutation)(),
     (0, core_1.Allow)(core_1.Permission.Authenticated),
@@ -138,6 +211,26 @@ __decorate([
     (0, core_1.Allow)(core_1.Permission.Authenticated),
     __param(0, (0, core_1.Ctx)()),
     __param(1, (0, graphql_1.Args)('orderId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:returntype", Promise)
+], RiderTaskShopResolver.prototype, "campusRiderAcceptOwned", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('orderId')),
+    __param(2, (0, graphql_1.Args)('photos', { nullable: true, type: () => [String] })),
+    __param(3, (0, graphql_1.Args)('note', { nullable: true })),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Array, String]),
+    __metadata("design:returntype", Promise)
+], RiderTaskShopResolver.prototype, "campusRiderOwnedArrived", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('orderId')),
     __param(2, (0, graphql_1.Args)('photos')),
     __param(3, (0, graphql_1.Args)('note', { nullable: true })),
     __param(4, (0, graphql_1.Args)({ name: 'cashAmount', type: () => graphql_1.Int, nullable: true })),
@@ -145,6 +238,24 @@ __decorate([
     __metadata("design:paramtypes", [core_1.RequestContext, Object, Array, String, Number]),
     __metadata("design:returntype", Promise)
 ], RiderTaskShopResolver.prototype, "campusDeliverTask", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('orderId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:returntype", Promise)
+], RiderTaskShopResolver.prototype, "campusReserveRelay", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('orderId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:returntype", Promise)
+], RiderTaskShopResolver.prototype, "campusReleaseRelay", null);
 __decorate([
     (0, graphql_1.Mutation)(),
     (0, core_1.Allow)(core_1.Permission.Authenticated),
@@ -208,6 +319,8 @@ exports.RiderTaskShopResolver = RiderTaskShopResolver = __decorate([
     (0, graphql_1.Resolver)(),
     __metadata("design:paramtypes", [rider_task_service_1.RiderTaskService,
         r2_mark_service_1.R2MarkService,
-        hall_service_1.HallService])
+        hall_service_1.HallService,
+        hall_grab_service_1.HallGrabService,
+        relay_reservation_service_1.RelayReservationService])
 ], RiderTaskShopResolver);
 //# sourceMappingURL=rider-task-shop.resolver.js.map

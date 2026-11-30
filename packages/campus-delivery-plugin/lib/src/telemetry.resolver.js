@@ -63,6 +63,9 @@ let TelemetryAdminResolver = class TelemetryAdminResolver {
     async campusTrackEventList(ctx, eventName, skip, take) {
         return this.telemetry.events(ctx, { filter: eventName, skip, take });
     }
+    async campusPlatformAdStats(ctx, take) {
+        return this.telemetry.platformAdStats(ctx, take);
+    }
     async campusErrorReportList(ctx, level, skip, take) {
         return this.telemetry.errors(ctx, { filter: level, skip, take });
     }
@@ -87,6 +90,15 @@ __decorate([
     __metadata("design:paramtypes", [core_1.RequestContext, String, Number, Number]),
     __metadata("design:returntype", Promise)
 ], TelemetryAdminResolver.prototype, "campusTrackEventList", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusViewDispatch),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)({ name: 'take', type: () => Number, nullable: true })),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Number]),
+    __metadata("design:returntype", Promise)
+], TelemetryAdminResolver.prototype, "campusPlatformAdStats", null);
 __decorate([
     (0, graphql_1.Query)(),
     (0, core_1.Allow)(permissions_1.CampusPermissions.CampusViewDispatch),

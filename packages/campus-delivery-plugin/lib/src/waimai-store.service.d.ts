@@ -15,6 +15,9 @@ export interface WaimaiStore {
     minOrderAmount: number | null;
     deliveryFee: number | null;
     storeAddress: string | null;
+    /** 档口/门店取货点经纬度（C 端按距离排序；未配置为 null） */
+    storeLat: number | null;
+    storeLng: number | null;
     storePhone: string | null;
     storeNotice: string | null;
     businessHours: string | null;
@@ -57,10 +60,23 @@ export interface CampusStoreTrust {
     timeEnabled: boolean;
     timeText: string | null;
 }
+export interface CampusMerchantStoreView {
+    id: number;
+    channelId: number;
+    name: string;
+    address: string | null;
+    phone: string | null;
+    lat: number;
+    lng: number;
+    isDefault: boolean;
+    enabled: boolean;
+}
 export interface CampusStoreConfigWithChannel {
     channelId: number;
     channelName: string;
     channelToken: string;
+    /** 商户取货店铺坐标（多商户，p48）：空数组=尚未建店，订单回退渠道兜底坐标 */
+    stores: CampusMerchantStoreView[];
     routesEnabled: string[];
     deliveryMinutes: number | null;
     minOrderAmount: number | null;
@@ -73,6 +89,8 @@ export interface CampusStoreConfigWithChannel {
     freeShippingThreshold: number | null;
     /** 配送费阶梯（P3-4）JSON 字符串：[{minAmount:分, fee:分}]，null=不启用 */
     deliveryFeeTiers: string | null;
+    /** 骑手动态激励（P3-1）JSON 字符串，null=关闭 */
+    riderIncentive: string | null;
     notifyTemplateAccepted: string | null;
     notifyTemplateRiderAssigned: string | null;
     notifyTemplateCookingDone: string | null;
@@ -232,6 +250,8 @@ export declare class WaimaiStoreService {
     private assertEntryRate;
     /** admin：全店铺配置（跨渠道，join Channel 取店铺名/token；默认渠道是平台会话渠道，跳过） */
     listStoreConfigs(ctx: RequestContext): Promise<CampusStoreConfigWithChannel[]>;
+    /** 商户店铺坐标视图（多商户，p48）：按渠道分组；channelId 为空时一次取全量 */
+    private loadStoreViews;
     /** admin：按 channelId upsert（幂等），routesEnabled 白名单 R1-R5，负数金额拒绝 */
     updateStoreConfig(ctx: RequestContext, channelId: number, input: {
         routesEnabled: string[];
@@ -249,6 +269,8 @@ export declare class WaimaiStoreService {
             minAmount: number;
             fee: number;
         }> | string | null;
+        /** 骑手动态激励（P3-1）：JSON 字符串；null/空=关闭 */
+        riderIncentive?: string | null;
         notifyTemplateAccepted?: string | null;
         notifyTemplateRiderAssigned?: string | null;
         notifyTemplateCookingDone?: string | null;

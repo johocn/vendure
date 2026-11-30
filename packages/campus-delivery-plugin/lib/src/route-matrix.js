@@ -153,32 +153,36 @@ function haversineMeters(a, b) {
     return 2 * R * Math.asin(Math.sqrt(Math.min(1, s)));
 }
 /**
- * 选交接点：有收货坐标取最近；否则取默认点；再否则取第一个。
+ * 选交接点：有收货坐标时按「距离 + 队列惩罚」取最优；否则取默认点；再否则取第一个。
+ * 队列惩罚 = min(3, 未完结单量) × queuePenaltyMeters，未传 loads 时退化为纯最近距离（行为不变）。
  * 都缺返回 null（调用方按「未配置交接点」降级处理，禁止用 (0,0) 派单）。
  */
-function selectHandoverPoint(route, cfg, dest) {
-    var _a, _b, _c;
+function selectHandoverPoint(route, cfg, dest, opts) {
+    var _a, _b, _c, _d, _e;
     const list = listHandoverPoints(route, cfg);
     if (!list.length)
         return null;
     let picked;
     if (dest && Number.isFinite(dest.lat) && Number.isFinite(dest.lng)) {
-        picked = list.reduce((best, p) => haversineMeters(dest, p) < haversineMeters(dest, best) ? p : best);
+        const penalty = Math.max(0, Number((_a = opts === null || opts === void 0 ? void 0 : opts.queuePenaltyMeters) !== null && _a !== void 0 ? _a : 60));
+        const loads = (_b = opts === null || opts === void 0 ? void 0 : opts.loads) !== null && _b !== void 0 ? _b : {};
+        const score = (p) => { var _a; return haversineMeters(dest, p) + Math.min(3, Math.max(0, Number((_a = loads[p.name]) !== null && _a !== void 0 ? _a : 0) || 0)) * penalty; };
+        picked = list.reduce((best, p) => (score(p) < score(best) ? p : best));
     }
     else {
-        picked = (_a = list.find(p => p.isDefault)) !== null && _a !== void 0 ? _a : list[0];
+        picked = (_c = list.find(p => p.isDefault)) !== null && _c !== void 0 ? _c : list[0];
     }
     return {
         name: picked.name,
-        address: (_b = picked.address) !== null && _b !== void 0 ? _b : undefined,
-        phone: (_c = picked.phone) !== null && _c !== void 0 ? _c : undefined,
+        address: (_d = picked.address) !== null && _d !== void 0 ? _d : undefined,
+        phone: (_e = picked.phone) !== null && _e !== void 0 ? _e : undefined,
         lat: Number(picked.lat),
         lng: Number(picked.lng),
     };
 }
 /** 该路线选中的交接点（未配置返回 null，由调用方报「未配置交接点」） */
-function resolveHandoverPoint(route, cfg, dest) {
-    return selectHandoverPoint(route, cfg, dest);
+function resolveHandoverPoint(route, cfg, dest, opts) {
+    return selectHandoverPoint(route, cfg, dest, opts);
 }
 /** 外部快递的收货点：R1/R2 打本路线交接点；R3 直送打用户地址；R4 无配送 */
 function resolveDropoff(route, plan, cfg, userPoint, dest) {

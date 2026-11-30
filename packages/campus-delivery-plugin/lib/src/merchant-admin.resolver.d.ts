@@ -1,8 +1,14 @@
 import { ID, RequestContext } from '@vendure/core';
 import { MerchantAdminService } from './merchant-admin.service';
+import { CampusMerchantStoreService } from './campus-merchant-store.service';
 export declare class MerchantAdminResolver {
     private merchant;
-    constructor(merchant: MerchantAdminService);
+    private merchantStores;
+    constructor(merchant: MerchantAdminService, merchantStores: CampusMerchantStoreService);
+    /** 商户取货店铺（多商户，p48）：本渠道店铺列表，供商品归属选择 */
+    campusMyMerchantStores(ctx: RequestContext): Promise<import("./campus-merchant-store.entity").CampusMerchantStore[]>;
+    /** 商品归属取货店铺：storeId 为空=跟随渠道默认店铺 */
+    campusMerchantSetProductStore(ctx: RequestContext, productId: ID, storeId?: ID | null): Promise<boolean>;
     /** 商家接单工作台看板：本渠道待接单/备餐中/待取货/配送中 + 今日完成 */
     campusMerchantBoard(ctx: RequestContext): Promise<import("./merchant-admin.service").MerchantBoard>;
     /** 商家自助经营：门店资料（营业时间/公告/电话/营业状态） */
@@ -29,6 +35,10 @@ export declare class MerchantAdminResolver {
     /** 自定义区间逐日经营数据（§89 导出）：from/to 为 YYYY-MM-DD，含起止两日，最多 366 天 */
     campusMerchantRevenueRange(ctx: RequestContext, from: string, to: string): Promise<import("./merchant-admin.service").MerchantRevenueDay[]>;
     campusMerchantAcceptOrder(ctx: RequestContext, orderId: ID): Promise<{
+        ok: boolean;
+    }>;
+    /** 商户无法自送：R1 第一段转邻达帮（自营）配送，出餐后进入自营池等骑手接单 */
+    campusMerchantRequestOwned(ctx: RequestContext, orderId: ID): Promise<{
         ok: boolean;
     }>;
     /** 商家侧顾客联系方式（号码保护）：开启后仅返回脱敏/虚拟号 */
@@ -327,13 +337,13 @@ export declare class MerchantAdminResolver {
     campusMerchantPickupOwned(ctx: RequestContext, orderId: ID): Promise<{
         ok: boolean;
     }>;
-    /** R1：商户送达校园交接点（之后由传信者接力） */
-    campusMerchantMarkHandoverArrived(ctx: RequestContext, orderId: ID): Promise<{
+    /** R1：商户送达校园交接点（之后由传信者接力）；photos 为送达证据（必填 1-6 张） */
+    campusMerchantMarkHandoverArrived(ctx: RequestContext, orderId: ID, photos?: string[]): Promise<{
         ok: boolean;
         done: boolean;
     }>;
     /** 自营快递送达：R1/R2 到交接点，R3 到学生（商户可确认，运营调度也可代确认） */
-    campusMerchantMarkOwnedArrived(ctx: RequestContext, orderId: ID): Promise<{
+    campusMerchantMarkOwnedArrived(ctx: RequestContext, orderId: ID, photos?: string[]): Promise<{
         ok: boolean;
         done: boolean;
     }>;

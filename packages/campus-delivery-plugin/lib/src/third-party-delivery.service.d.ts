@@ -9,6 +9,14 @@ export declare function nextHallStateAfterHandover(handover: string): {
     hallStatus: string;
     deliveryStatus: string | null;
 };
+/** 交接照片上下限（R1 取证）：至少 1 张，最多 6 张，单条 URL 限长 */
+export declare const HANDOVER_PHOTOS_MAX = 6;
+export declare const HANDOVER_PHOTO_URL_MAX = 500;
+/**
+ * 第一段送达交接证据校验（纯函数，便于单测）：
+ * 商家/自营「已送达交接点」必须带照片，否则丢餐争议无法定责。
+ */
+export declare function normalizeHandoverPhotos(photos?: string[] | null): string[];
 export declare class ThirdPartyDeliveryService implements OnApplicationBootstrap {
     private connection;
     private hall;
@@ -83,8 +91,9 @@ export declare class ThirdPartyDeliveryService implements OnApplicationBootstrap
     pickupOwned(_ctx: RequestContext, orderId: number): Promise<{
         ok: boolean;
     }>;
-    /** 第一段（商户 / 自营快递）送达校园交接点：R1/R2 进大厅接力，R3 直接完成 */
-    completeFirstLeg(ctx: RequestContext, orderId: number, cause: string): Promise<{
+    /** 第一段（商户 / 自营快递）送达校园交接点：R1/R2 进大厅接力，R3 直接完成。
+     *  照片为送达证据（必填，1-6 张）：与 handoverAt 同语句落库，供丢餐/错拿争议定责。 */
+    completeFirstLeg(ctx: RequestContext, orderId: number, cause: string, photos?: string[]): Promise<{
         ok: boolean;
         done: boolean;
     }>;

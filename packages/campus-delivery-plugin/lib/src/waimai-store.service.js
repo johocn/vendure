@@ -19,10 +19,12 @@ exports.channelShopDisplayName = channelShopDisplayName;
 const common_1 = require("@nestjs/common");
 const core_1 = require("@vendure/core");
 const campus_fulfillment_config_entity_1 = require("./campus-fulfillment-config.entity");
+const campus_merchant_store_entity_1 = require("./campus-merchant-store.entity");
 const route_matrix_1 = require("./route-matrix");
 const business_hours_1 = require("./business-hours");
 const packing_fee_1 = require("./packing-fee");
 const delivery_fee_tiers_1 = require("./delivery-fee-tiers");
+const rider_incentive_1 = require("./rider-incentive");
 const search_assist_1 = require("./search-assist");
 const daily_limit_1 = require("./daily-limit");
 const closure_calendar_1 = require("./closure-calendar");
@@ -200,10 +202,27 @@ let WaimaiStoreService = class WaimaiStoreService {
     /** 店铺列表：有履约配置的渠道即外卖店铺（跨渠道公开元数据聚合，供 C 端首页）。
      * 不再下发 channelToken；C 端进店时按 channelId 调 campusStoreEntry 单店换取。 */
     async listStores(ctx) {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6;
         const configs = await this.connection.getRepository(ctx, campus_fulfillment_config_entity_1.CampusFulfillmentConfig).find();
         const byChannel = new Map(configs.map(c => [Number(c.channelId), c]));
         const channels = await this.connection.getRepository(ctx, core_1.Channel).find();
+        // 多商户（p48）：C 端店铺卡片按「默认店铺」展示取货点/距离，无店铺时回退渠道兜底坐标
+        let merchantStores = [];
+        try {
+            merchantStores = await this.connection.getRepository(ctx, campus_merchant_store_entity_1.CampusMerchantStore).find({
+                where: { enabled: true },
+                order: { isDefault: 'DESC', id: 'ASC' },
+            });
+        }
+        catch (_7) {
+            // 店铺坐标表未就绪时不阻断 C 端店铺列表
+        }
+        const defaultStoreByChannel = new Map();
+        for (const s of merchantStores) {
+            const key = Number(s.channelId);
+            if (!defaultStoreByChannel.has(key))
+                defaultStoreByChannel.set(key, s);
+        }
         const stores = [];
         const now = Date.now();
         for (const ch of channels) {
@@ -212,6 +231,7 @@ let WaimaiStoreService = class WaimaiStoreService {
                 continue;
             if (ch.code === '__default_channel__')
                 continue; // 默认渠道是平台会话渠道，不是店铺（防脏配置污染 C 端列表/骑手大厅）
+            const pickup = defaultStoreByChannel.get(Number(ch.id));
             const cf = ((_a = ch.customFields) !== null && _a !== void 0 ? _a : {});
             const displayName = channelShopDisplayName(cf, ch.code);
             // 外卖准入：仅餐饮行业租户展示（设计文档 2026-10-09 §4.2；存量由 BackfillWaimaiIndustryMigration 刷数）。
@@ -236,29 +256,31 @@ let WaimaiStoreService = class WaimaiStoreService {
                 deliveryMinutes: (_f = cfg.deliveryMinutes) !== null && _f !== void 0 ? _f : null,
                 minOrderAmount: (_g = cfg.minOrderAmount) !== null && _g !== void 0 ? _g : null,
                 deliveryFee: (_h = cfg.deliveryFee) !== null && _h !== void 0 ? _h : null,
-                storeAddress: (_j = cfg.storeAddress) !== null && _j !== void 0 ? _j : null,
-                storePhone: (_k = cfg.storePhone) !== null && _k !== void 0 ? _k : null,
-                storeNotice: (_l = cfg.storeNotice) !== null && _l !== void 0 ? _l : null,
-                businessHours: (_m = cf.waimaiBusinessHours) !== null && _m !== void 0 ? _m : null,
+                storeAddress: (_k = (_j = pickup === null || pickup === void 0 ? void 0 : pickup.address) !== null && _j !== void 0 ? _j : cfg.storeAddress) !== null && _k !== void 0 ? _k : null,
+                storeLat: (pickup === null || pickup === void 0 ? void 0 : pickup.lat) != null ? Number(pickup.lat) : ((_l = cfg.storeLat) !== null && _l !== void 0 ? _l : null),
+                storeLng: (pickup === null || pickup === void 0 ? void 0 : pickup.lng) != null ? Number(pickup.lng) : ((_m = cfg.storeLng) !== null && _m !== void 0 ? _m : null),
+                storePhone: (_p = (_o = pickup === null || pickup === void 0 ? void 0 : pickup.phone) !== null && _o !== void 0 ? _o : cfg.storePhone) !== null && _p !== void 0 ? _p : null,
+                storeNotice: (_q = cfg.storeNotice) !== null && _q !== void 0 ? _q : null,
+                businessHours: (_r = cf.waimaiBusinessHours) !== null && _r !== void 0 ? _r : null,
                 // 营业状态（服务端按校园时区判定，与 C 端展示/下单闸门同口径）
-                openNow: (0, business_hours_1.isWithinBusinessHours)((_o = cf.waimaiBusinessHours) !== null && _o !== void 0 ? _o : null) && !cfg.paused && !closure,
+                openNow: (0, business_hours_1.isWithinBusinessHours)((_s = cf.waimaiBusinessHours) !== null && _s !== void 0 ? _s : null) && !cfg.paused && !closure,
                 closedToday: !!closure,
-                closureNote: (_p = closure === null || closure === void 0 ? void 0 : closure.note) !== null && _p !== void 0 ? _p : null,
-                errandBaseFee: (_q = cfg.errandBaseFee) !== null && _q !== void 0 ? _q : null,
-                freeShippingThreshold: (_r = cfg.freeShippingThreshold) !== null && _r !== void 0 ? _r : null,
+                closureNote: (_t = closure === null || closure === void 0 ? void 0 : closure.note) !== null && _t !== void 0 ? _t : null,
+                errandBaseFee: (_u = cfg.errandBaseFee) !== null && _u !== void 0 ? _u : null,
+                freeShippingThreshold: (_v = cfg.freeShippingThreshold) !== null && _v !== void 0 ? _v : null,
                 deliveryFeeTiers: cfg.deliveryFeeTiers ? JSON.stringify(cfg.deliveryFeeTiers) : null,
-                foodLicenseNo: (_s = cfg.foodLicenseNo) !== null && _s !== void 0 ? _s : null,
-                foodLicenseImage: (_t = cfg.foodLicenseImage) !== null && _t !== void 0 ? _t : null,
-                foodLicenseExpiry: (_u = cfg.foodLicenseExpiry) !== null && _u !== void 0 ? _u : null,
-                foodSafetyGrade: (_v = cfg.foodSafetyGrade) !== null && _v !== void 0 ? _v : null,
-                foodSafetyCommitmentImage: (_w = cfg.foodSafetyCommitmentImage) !== null && _w !== void 0 ? _w : null,
-                kitchenLiveUrl: cfg.kitchenLiveEnabled ? (_x = cfg.kitchenLiveUrl) !== null && _x !== void 0 ? _x : null : null,
-                kitchenLiveEnabled: (_y = cfg.kitchenLiveEnabled) !== null && _y !== void 0 ? _y : false,
-                packingFeeEnabled: (_z = cfg.packingFeeEnabled) !== null && _z !== void 0 ? _z : false,
+                foodLicenseNo: (_w = cfg.foodLicenseNo) !== null && _w !== void 0 ? _w : null,
+                foodLicenseImage: (_x = cfg.foodLicenseImage) !== null && _x !== void 0 ? _x : null,
+                foodLicenseExpiry: (_y = cfg.foodLicenseExpiry) !== null && _y !== void 0 ? _y : null,
+                foodSafetyGrade: (_z = cfg.foodSafetyGrade) !== null && _z !== void 0 ? _z : null,
+                foodSafetyCommitmentImage: (_0 = cfg.foodSafetyCommitmentImage) !== null && _0 !== void 0 ? _0 : null,
+                kitchenLiveUrl: cfg.kitchenLiveEnabled ? (_1 = cfg.kitchenLiveUrl) !== null && _1 !== void 0 ? _1 : null : null,
+                kitchenLiveEnabled: (_2 = cfg.kitchenLiveEnabled) !== null && _2 !== void 0 ? _2 : false,
+                packingFeeEnabled: (_3 = cfg.packingFeeEnabled) !== null && _3 !== void 0 ? _3 : false,
                 packingFeeMode: (0, packing_fee_1.normalizePackingFeeMode)(cfg.packingFeeMode),
-                packingFeeAmount: (_0 = cfg.packingFeeAmount) !== null && _0 !== void 0 ? _0 : 0,
-                packingFeeCap: (_1 = cfg.packingFeeCap) !== null && _1 !== void 0 ? _1 : null,
-                packingFeeLabel: (_2 = cfg.packingFeeLabel) !== null && _2 !== void 0 ? _2 : null,
+                packingFeeAmount: (_4 = cfg.packingFeeAmount) !== null && _4 !== void 0 ? _4 : 0,
+                packingFeeCap: (_5 = cfg.packingFeeCap) !== null && _5 !== void 0 ? _5 : null,
+                packingFeeLabel: (_6 = cfg.packingFeeLabel) !== null && _6 !== void 0 ? _6 : null,
             });
         }
         return stores;
@@ -314,22 +336,56 @@ let WaimaiStoreService = class WaimaiStoreService {
     }
     /** admin：全店铺配置（跨渠道，join Channel 取店铺名/token；默认渠道是平台会话渠道，跳过） */
     async listStoreConfigs(ctx) {
-        var _a;
+        var _a, _b;
         const configs = await this.connection.getRepository(ctx, campus_fulfillment_config_entity_1.CampusFulfillmentConfig).find();
         const byChannel = new Map(configs.map(c => [Number(c.channelId), c]));
         const channels = await this.connection.getRepository(ctx, core_1.Channel).find();
+        const storeMap = await this.loadStoreViews(ctx);
         const out = [];
         for (const ch of channels) {
             if (ch.code === '__default_channel__')
                 continue;
             const cfg = byChannel.get(Number(ch.id));
-            out.push(this.toConfigView(Number(ch.id), channelShopDisplayName(((_a = ch.customFields) !== null && _a !== void 0 ? _a : {}), ch.code), ch.token, cfg));
+            out.push(this.toConfigView(Number(ch.id), channelShopDisplayName(((_a = ch.customFields) !== null && _a !== void 0 ? _a : {}), ch.code), ch.token, cfg, (_b = storeMap.get(Number(ch.id))) !== null && _b !== void 0 ? _b : []));
         }
         return out;
     }
+    /** 商户店铺坐标视图（多商户，p48）：按渠道分组；channelId 为空时一次取全量 */
+    async loadStoreViews(ctx, channelId) {
+        var _a, _b, _c;
+        const map = new Map();
+        let rows = [];
+        try {
+            rows = await this.connection.getRepository(ctx, campus_merchant_store_entity_1.CampusMerchantStore).find({
+                where: channelId != null ? { channelId: channelId } : {},
+                order: { isDefault: 'DESC', id: 'ASC' },
+            });
+        }
+        catch (_d) {
+            // 店铺坐标表未就绪时保持配置页可用，订单侧仍回退渠道兜底坐标
+            return map;
+        }
+        for (const r of rows) {
+            const key = Number(r.channelId);
+            const list = (_a = map.get(key)) !== null && _a !== void 0 ? _a : [];
+            list.push({
+                id: Number(r.id),
+                channelId: key,
+                name: r.name,
+                address: (_b = r.address) !== null && _b !== void 0 ? _b : null,
+                phone: (_c = r.phone) !== null && _c !== void 0 ? _c : null,
+                lat: Number(r.lat),
+                lng: Number(r.lng),
+                isDefault: !!r.isDefault,
+                enabled: !!r.enabled,
+            });
+            map.set(key, list);
+        }
+        return map;
+    }
     /** admin：按 channelId upsert（幂等），routesEnabled 白名单 R1-R5，负数金额拒绝 */
     async updateStoreConfig(ctx, channelId, input) {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17;
         // 路线去重：重复项会让开点校验/前端渲染出现重复楼层
         const routes = Array.from(new Set(((_a = input.routesEnabled) !== null && _a !== void 0 ? _a : []).map(r => String(r))));
         const bad = routes.filter(r => !ROUTE_WHITELIST.includes(r));
@@ -457,7 +513,7 @@ let WaimaiStoreService = class WaimaiStoreService {
                     try {
                         raw = JSON.parse(text);
                     }
-                    catch (_17) {
+                    catch (_18) {
                         throw new core_1.UserInputError('配送费阶梯不是合法 JSON');
                     }
                 }
@@ -472,6 +528,15 @@ let WaimaiStoreService = class WaimaiStoreService {
         for (const key of NOTIFY_TEMPLATE_FIELDS) {
             if (input[key] !== undefined)
                 cfg[key] = (_y = input[key]) !== null && _y !== void 0 ? _y : null;
+        }
+        // 骑手动态激励（P3-1）：未传保留；null/空串关闭；结构非法直接拒绝
+        if (input.riderIncentive !== undefined) {
+            try {
+                cfg.riderIncentive = (0, rider_incentive_1.normalizeRiderIncentive)(input.riderIncentive);
+            }
+            catch (e) {
+                throw new core_1.UserInputError((e === null || e === void 0 ? void 0 : e.message) || '骑手激励配置不合法');
+            }
         }
         if (input.h5BaseUrl !== undefined)
             cfg.h5BaseUrl = (_z = input.h5BaseUrl) !== null && _z !== void 0 ? _z : null;
@@ -558,7 +623,7 @@ let WaimaiStoreService = class WaimaiStoreService {
                 try {
                     parsed = JSON.parse(input.dynamicPricing);
                 }
-                catch (_18) {
+                catch (_19) {
                     throw new core_1.UserInputError('动态计价配置不是合法 JSON');
                 }
                 if (!parsed || typeof parsed !== 'object')
@@ -714,7 +779,8 @@ let WaimaiStoreService = class WaimaiStoreService {
             // R4：同步幂等 upsert 本渠道门店自提点（名称=店铺名，地址=storeAddress），核销走 pickup_redemption 零新表
             await this.upsertStorePickupLocation(Number(channelId), ch.code, address, ((_15 = input.storePhone) !== null && _15 !== void 0 ? _15 : '').trim() || null);
         }
-        return this.toConfigView(channelId, channelShopDisplayName(((_16 = ch.customFields) !== null && _16 !== void 0 ? _16 : {}), ch.code), ch.token, cfg);
+        const storeMap = await this.loadStoreViews(ctx, channelId);
+        return this.toConfigView(channelId, channelShopDisplayName(((_16 = ch.customFields) !== null && _16 !== void 0 ? _16 : {}), ch.code), ch.token, cfg, (_17 = storeMap.get(Number(channelId))) !== null && _17 !== void 0 ? _17 : []);
     }
     /** 经 rawConnection 按实体名取 repo（避免对 cjk-plugin 的构建期依赖；PickupLocation 由 cjk-plugin 注册于同一进程）。
      * 可见性：isPublic=false + ownerChannelId=本渠道 + channels 含本渠道 → shop 端 applyVisibility 对本渠道可见（cjk pickup-location.service.ts:35）。 */
@@ -742,13 +808,14 @@ let WaimaiStoreService = class WaimaiStoreService {
             remark: CAMPUS_R4_REMARK,
         });
     }
-    toConfigView(channelId, channelName, channelToken, cfg) {
+    toConfigView(channelId, channelName, channelToken, cfg, stores = []) {
         var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _25, _26, _27, _28, _29, _30, _31, _32, _33, _34, _35;
         const privacyStatus = privacyProviderStatus(cfg);
         return {
             channelId,
             channelName,
             channelToken,
+            stores,
             routesEnabled: (_a = cfg === null || cfg === void 0 ? void 0 : cfg.routesEnabled) !== null && _a !== void 0 ? _a : [],
             deliveryMinutes: (_b = cfg === null || cfg === void 0 ? void 0 : cfg.deliveryMinutes) !== null && _b !== void 0 ? _b : null,
             minOrderAmount: (_c = cfg === null || cfg === void 0 ? void 0 : cfg.minOrderAmount) !== null && _c !== void 0 ? _c : null,
@@ -760,6 +827,7 @@ let WaimaiStoreService = class WaimaiStoreService {
             thirdPartyBaseFee: (_j = cfg === null || cfg === void 0 ? void 0 : cfg.thirdPartyBaseFee) !== null && _j !== void 0 ? _j : null,
             freeShippingThreshold: (_k = cfg === null || cfg === void 0 ? void 0 : cfg.freeShippingThreshold) !== null && _k !== void 0 ? _k : null,
             deliveryFeeTiers: (cfg === null || cfg === void 0 ? void 0 : cfg.deliveryFeeTiers) ? JSON.stringify(cfg.deliveryFeeTiers) : null,
+            riderIncentive: (cfg === null || cfg === void 0 ? void 0 : cfg.riderIncentive) ? JSON.stringify(cfg.riderIncentive) : null,
             notifyTemplateAccepted: (_l = cfg === null || cfg === void 0 ? void 0 : cfg.notifyTemplateAccepted) !== null && _l !== void 0 ? _l : null,
             notifyTemplateRiderAssigned: (_m = cfg === null || cfg === void 0 ? void 0 : cfg.notifyTemplateRiderAssigned) !== null && _m !== void 0 ? _m : null,
             notifyTemplateCookingDone: (_o = cfg === null || cfg === void 0 ? void 0 : cfg.notifyTemplateCookingDone) !== null && _o !== void 0 ? _o : null,

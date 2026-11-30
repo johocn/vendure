@@ -99,6 +99,17 @@ let RiderService = class RiderService {
             await this.reclaimActiveTasks(customerId);
         return { status };
     }
+    /** 驻点骑手标签（P2-4）：空值清除，用于排班缺口统计与调度驻点匹配 */
+    async setStationPoint(ctx, customerId, point) {
+        await this.assertCustomerInChannel(ctx, customerId);
+        const value = String(point !== null && point !== void 0 ? point : '').trim();
+        if (value.length > 60)
+            throw new core_1.UserInputError('驻点名称过长（≤60 字）');
+        await this.connection.getRepository(ctx, core_1.Customer).update(customerId, {
+            customFields: { riderStationPoint: value || null },
+        });
+        return { customerId: String(customerId), stationPoint: value || null };
+    }
     /** 回收某骑手名下在途任务回大厅（单条条件写，避免逐单先读后写）。
      *  仅活跃流转态 + 仍指派本人 + 未取消的单被重置；已送达/异常终态不受影响。 */
     async reclaimActiveTasks(customerId) {

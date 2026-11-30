@@ -1,11 +1,13 @@
 import { ID, RequestContext } from '@vendure/core';
+import { CampusRoutePlanService } from './campus-route-plan.service';
 import { RiderOpsService } from './rider-ops.service';
 import { SupportService } from './support.service';
 /** C 端：客服工单 / 骑手申诉 / 骑手评分 / 我的班次 / 配送导航 */
 export declare class SupportShopResolver {
     private support;
     private riderOps;
-    constructor(support: SupportService, riderOps: RiderOpsService);
+    private routePlan;
+    constructor(support: SupportService, riderOps: RiderOpsService, routePlan: CampusRoutePlanService);
     campusMySupportTickets(ctx: RequestContext, skip?: number, take?: number): Promise<import("./support.entities").CampusSupportTicket[] | ({
         afterSalesRequestId: number | null;
         afterSalesState: null;
@@ -71,17 +73,29 @@ export declare class SupportShopResolver {
     campusRiderNav(ctx: RequestContext, orderId: ID): Promise<{
         orderId: ID;
         orderCode: string;
-        storeName: string;
-        storeAddress: string | null;
-        storePhone: string | null;
+        storeId: any;
+        storeName: any;
+        storeAddress: any;
+        storePhone: any;
         storeLat: number | null;
         storeLng: number | null;
         buildingName: string | null;
         buildingDetail: any;
         buildingLat: number | null;
         buildingLng: number | null;
+        fulfillmentRoute: string | null;
+        isSecondLeg: boolean;
+        leg: number;
+        handoverPointName: any;
+        handoverPointAddress: any;
+        handoverPointLat: number | null;
+        handoverPointLng: number | null;
         campusZone: any;
         note: any;
         deliveryStatus: any;
     }>;
+    /** 多单路径排序（先取后送）：不传参=当前骑手全部在途单；可按路线组或指定订单规划 */
+    campusRiderRoutePlan(ctx: RequestContext, groupId?: ID, orderIds?: ID[]): Promise<import("./route-plan").RoutePlanResult>;
+    /** 多单全程路线折线：与路线排序同源，返回可直接绘制的多站路径 */
+    campusRiderRouteTrack(ctx: RequestContext, groupId?: ID, orderIds?: ID[]): Promise<import("./campus-route-plan.service").RouteTrackResult>;
 }

@@ -19,6 +19,7 @@ const capacity_service_1 = require("./capacity.service");
 const campus_dedupe_service_1 = require("./campus-dedupe.service");
 const campus_fulfillment_config_entity_1 = require("./campus-fulfillment-config.entity");
 const campus_notify_service_1 = require("./campus-notify.service");
+const dispatch_scoring_1 = require("./dispatch-scoring");
 const compensation_task_service_1 = require("./compensation-task.service");
 const feishu_notify_service_1 = require("./feishu/feishu-notify.service");
 const hall_grab_service_1 = require("./hall-grab.service");
@@ -28,6 +29,7 @@ const refund_payment_1 = require("./refund-payment");
 const third_party_delivery_service_1 = require("./third-party-delivery.service");
 const rider_credit_service_1 = require("./rider-credit.service");
 const periodic_fallback_1 = require("./periodic-fallback");
+const relay_reservation_service_1 = require("./relay-reservation.service");
 const support_service_1 = require("./support.service");
 const NOT_PICKED_TIMEOUT_MIN = 15;
 /** 外部运单轮询对账间隔（防平台回调丢失）：每单 5min 一次主动查询 */
@@ -45,6 +47,8 @@ const SCHEDULED_SCAN_LIMIT = 100;
 const LOCATION_RETENTION_DAYS = 30;
 /** 轨迹清理频率：每 6h 最多一次（DELETE 跨渠道，无需每轮都跑） */
 const LOCATION_CLEANUP_INTERVAL_MS = 6 * 3600000;
+/** 调度 2.0 骑手画像（准点率/楼栋熟练度/最近位置）缓存：每渠道 10min 聚合一次，避免每分钟全表扫描 */
+const RIDER_SCORE_CACHE_MS = 10 * 60000;
 /**
  * A4 方案二：第一段是否已履约（餐/包裹已到校园交接点）。
  * 判定依据（任一命中即为已履约，禁止再按「无人接单」整单自动退款）：
@@ -73,7 +77,9 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
     /** R7：外部运单异常自动建工单（同插件服务，平台 ctx 可用） */
     support, 
     /** M4 跨实例去重/计数（多实例下告警限频与取消失败计数共享）；未注入退回进程内 Map */
-    dedupe) {
+    dedupe, 
+    /** R1 接力（P0）：过期预约释放 + 交接点滞留升级；未注入时跳过 */
+    relay) {
         this.connection = connection;
         this.grab = grab;
         this.hall = hall;
@@ -86,6 +92,7 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
         this.compensation = compensation;
         this.support = support;
         this.dedupe = dedupe;
+        this.relay = relay;
         /** 统一兜底调度器（单飞 / unref / 优雅关闭由 PeriodicFallback 统一保证） */
         this.fallback = null;
         this.running = false;
@@ -95,8 +102,12 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
         this.externalCancelFails = new Map();
         /** 轨迹清理上次执行时间（跨渠道全局，每 6h 一次） */
         this.lastLocationCleanupAt = 0;
+        /** 调度 2.0 骑手画像缓存（每渠道独立 TTL，服务刚启动时为空按中性值评分） */
+        this.riderScoreCache = new Map();
         /** §6 外部运单异常态告警去重 key（单号:外部运单号）→ 首次告警时间，状态恢复后移除 */
         this.externalExceptionAlertedAt = new Map();
+        /** 波次组缓存：key = 渠道|店铺|交接点 → 最近一次波次 id 与时间戳 */
+        this.waveCache = new Map();
     }
     /** 外部异常告警去重：按「单号:运单号」保留 24h（DB 去重表跨实例；无 dedupe 时退回进程内 Map） */
     async shouldAlertExternalException(key) {
@@ -204,6 +215,99 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
         }
     }
     /**
+     * 调度 2.0 骑手画像（P2-1）：近 30 天准点率、楼栋熟练度、最近位置。
+     * 三段聚合各自容错：任一查询失败只丢该维度（评分按中性值回退），不影响派单主流程。
+     */
+    async loadRiderScoreStats(ctx, cfg) {
+        var _a, _b, _c, _d, _e, _f;
+        const key = String(ctx.channelId);
+        const hit = this.riderScoreCache.get(key);
+        if (hit && Date.now() - hit.at < RIDER_SCORE_CACHE_MS)
+            return hit.data;
+        const data = { onTime: new Map(), familiar: new Map(), locations: new Map() };
+        const rowsOf = (out) => {
+            const rows = Array.isArray(out) && Array.isArray(out[0]) ? out[0] : out;
+            return Array.isArray(rows) ? rows : [];
+        };
+        try {
+            const grace = String(Math.max(0, Number((_a = cfg.timeoutGraceMinutes) !== null && _a !== void 0 ? _a : 10)));
+            const onTimeRows = rowsOf(await this.connection.rawConnection.query('SELECT "customFieldsDeliverystaffid" AS rid, COUNT(*)::int AS scored, '
+                + 'COUNT(*) FILTER (WHERE "customFieldsDeliveredat" <= "customFieldsPromisedat" '
+                + '+ ($1 || \' minutes\')::interval)::int AS ontime '
+                + 'FROM "order" WHERE "customFieldsFulfillmentroute" IN (\'R1\',\'R2\',\'R3\') '
+                + 'AND "state" <> \'Cancelled\' AND "customFieldsDeliveredat" IS NOT NULL '
+                + 'AND "customFieldsPromisedat" IS NOT NULL '
+                + 'AND "customFieldsDeliveredat" > now() - interval \'30 days\' GROUP BY 1', [grace]));
+            for (const r of onTimeRows) {
+                const rid = Number(r.rid);
+                const scored = Number(r.scored);
+                if (!Number.isFinite(rid) || !scored)
+                    continue;
+                data.onTime.set(rid, Math.round((Number((_b = r.ontime) !== null && _b !== void 0 ? _b : 0) / scored) * 100));
+            }
+        }
+        catch (e) {
+            core_2.Logger.warn(`rider ontime stats failed: ${(_c = e === null || e === void 0 ? void 0 : e.message) !== null && _c !== void 0 ? _c : e}`, 'CampusDispatch');
+        }
+        try {
+            const familiarRows = rowsOf(await this.connection.rawConnection.query('SELECT "customFieldsDeliverystaffid" AS rid, "customFieldsBuildingid" AS bid, COUNT(*)::int AS n '
+                + 'FROM "order" WHERE "customFieldsFulfillmentroute" IN (\'R1\',\'R2\',\'R3\') '
+                + 'AND "state" <> \'Cancelled\' AND "customFieldsDeliveredat" IS NOT NULL '
+                + 'AND "customFieldsBuildingid" IS NOT NULL '
+                + 'AND "customFieldsDeliveredat" > now() - interval \'30 days\' GROUP BY 1, 2'));
+            for (const r of familiarRows) {
+                const rid = Number(r.rid);
+                if (!Number.isFinite(rid) || r.bid == null)
+                    continue;
+                data.familiar.set(`${rid}|${String(r.bid)}`, Number((_d = r.n) !== null && _d !== void 0 ? _d : 0));
+            }
+        }
+        catch (e) {
+            core_2.Logger.warn(`rider familiarity stats failed: ${(_e = e === null || e === void 0 ? void 0 : e.message) !== null && _e !== void 0 ? _e : e}`, 'CampusDispatch');
+        }
+        try {
+            const locationRows = rowsOf(await this.connection.rawConnection.query('SELECT DISTINCT ON ("riderCustomerId") "riderCustomerId" AS rid, lat, lng '
+                + 'FROM campus_rider_location WHERE "channelId" = $1 '
+                + 'AND "reportedAt" > now() - interval \'10 minutes\' '
+                + 'ORDER BY "riderCustomerId", "reportedAt" DESC', [ctx.channelId]));
+            for (const r of locationRows) {
+                const rid = Number(r.rid);
+                const lat = Number(r.lat);
+                const lng = Number(r.lng);
+                if (!Number.isFinite(rid) || !Number.isFinite(lat) || !Number.isFinite(lng))
+                    continue;
+                data.locations.set(rid, { lat, lng });
+            }
+        }
+        catch (e) {
+            core_2.Logger.warn(`rider location stats failed: ${(_f = e === null || e === void 0 ? void 0 : e.message) !== null && _f !== void 0 ? _f : e}`, 'CampusDispatch');
+        }
+        this.riderScoreCache.set(key, { at: Date.now(), data });
+        return data;
+    }
+    /** 有效接力预约的骑手 id（P2-1 预约与强派仲裁）：预约未过期时优先派给预约骑手 */
+    activeReservedRider(order, now) {
+        var _a;
+        const cf = order.customFields;
+        const rid = Number((_a = cf === null || cf === void 0 ? void 0 : cf.relayReservedRiderId) !== null && _a !== void 0 ? _a : NaN);
+        if (!Number.isFinite(rid) || !rid)
+            return null;
+        const expire = (cf === null || cf === void 0 ? void 0 : cf.relayReserveExpireAt) ? new Date(cf.relayReserveExpireAt).getTime() : NaN;
+        return Number.isFinite(expire) && expire > now ? rid : null;
+    }
+    /** 取货点坐标（调度顺路度用）：接力单=交接点，其余=取货店铺快照；无有效坐标返回 null */
+    pickupPointOf(cf) {
+        var _a;
+        const point = (lat, lng) => {
+            const la = Number(lat);
+            const ln = Number(lng);
+            if (!Number.isFinite(la) || !Number.isFinite(ln) || (la === 0 && ln === 0))
+                return null;
+            return { lat: la, lng: ln };
+        };
+        return (_a = point(cf === null || cf === void 0 ? void 0 : cf.handoverPointLat, cf === null || cf === void 0 ? void 0 : cf.handoverPointLng)) !== null && _a !== void 0 ? _a : point(cf === null || cf === void 0 ? void 0 : cf.storeLat, cf === null || cf === void 0 ? void 0 : cf.storeLng);
+    }
+    /**
      * 按渠道加扫描锁：多实例幂等（pm2 多进程/多副本时同一渠道同一轮只允许一个实例扫描），
      * 同时把渠道间故障隔离——单渠道扫描抛错不再中断其余渠道（上一版全局锁整体串行，渠道多时
      * 一轮超 60s 会被 running 标志跳过，造成积压）。
@@ -257,7 +361,7 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
      * （T4 退款扫描在 Task 8 追加到此方法）
      */
     async scan(ctx) {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v;
         const repo = this.connection.getRepository(ctx, core_2.Order);
         // 积压策略：按状态分桶独立取数、独立限额，而不是全状态共享一个最老 200 窗口。
         // 旧实现里大量「刚进大厅、还没到强派/退款时间」的 open 单会占满窗口，
@@ -343,6 +447,15 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
             .getRepository(ctx, campus_fulfillment_config_entity_1.CampusFulfillmentConfig)
             .findOne({ where: { channelId: ctx.channelId } });
         if (cfg) {
+            // R1 接力（P0）：过期预约释放（货未到不再独占运力）+ 交接点滞留 10/20/30 分钟升级。
+            // 独立于扫描分桶（直接查 DB），单支失败不阻断其它兜底。
+            try {
+                await ((_f = this.relay) === null || _f === void 0 ? void 0 : _f.expireReservations());
+                await ((_g = this.relay) === null || _g === void 0 ? void 0 : _g.sweepHandoverStale(ctx, cfg));
+            }
+            catch (e) {
+                core_2.Logger.warn(`relay sweep failed channel=${cfg.channelId}: ${(_h = e === null || e === void 0 ? void 0 : e.message) !== null && _h !== void 0 ? _h : e}`, 'CampusDispatch');
+            }
             // 0) 预约单放量（plan 3.1）：到 scheduledFor 前 30min 才进入商家确认/大厅
             const toRelease = orders.filter(o => {
                 const cf = o.customFields;
@@ -363,7 +476,7 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                     cf.hallEnteredAt = new Date();
                 }
                 catch (e) {
-                    core_2.Logger.error(`scheduled release failed for order ${(_f = o.code) !== null && _f !== void 0 ? _f : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
+                    core_2.Logger.error(`scheduled release failed for order ${(_j = o.code) !== null && _j !== void 0 ? _j : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
                 }
             }
             // scheduledFor 缺失/非法（改单清空、脏数据）：放量条件永远不成立，订单会永久停在 scheduled。
@@ -389,10 +502,10 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                     cf.hallStatus = 'open';
                     cf.hallEnteredAt = enteredAt;
                     core_2.Logger.warn(`Order ${o.code} scheduled without valid scheduledFor → hall`, 'CampusDispatch');
-                    void ((_g = this.feishu) === null || _g === void 0 ? void 0 : _g.pushEvent('alert', '预约时间缺失，已转入大厅', `订单 ${o.code} 缺少有效预约时间（scheduledFor=${String((_h = cf.scheduledFor) !== null && _h !== void 0 ? _h : '')}），已直接进入抢单大厅，请核对下单/改单数据。`, o.code, `scheduled_bad:${o.code}`));
+                    void ((_k = this.feishu) === null || _k === void 0 ? void 0 : _k.pushEvent('alert', '预约时间缺失，已转入大厅', `订单 ${o.code} 缺少有效预约时间（scheduledFor=${String((_l = cf.scheduledFor) !== null && _l !== void 0 ? _l : '')}），已直接进入抢单大厅，请核对下单/改单数据。`, o.code, `scheduled_bad:${o.code}`));
                 }
                 catch (e) {
-                    core_2.Logger.error(`bad scheduled release failed for order ${(_j = o.code) !== null && _j !== void 0 ? _j : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
+                    core_2.Logger.error(`bad scheduled release failed for order ${(_m = o.code) !== null && _m !== void 0 ? _m : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
                 }
             }
             // 路线兜底（R1/R2/R3）：商户接单超时转自营、送达超时回落大厅、外部快递推送/接单超时
@@ -443,7 +556,7 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                         cf.handoverMode = '';
                     }
                     catch (e) {
-                        core_2.Logger.error(`merchant stale auto-open failed for order ${(_k = o.code) !== null && _k !== void 0 ? _k : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
+                        core_2.Logger.error(`merchant stale auto-open failed for order ${(_o = o.code) !== null && _o !== void 0 ? _o : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
                     }
                 }
             }
@@ -468,28 +581,46 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                 const load = new Map();
                 for (const o of orders) {
                     const cf = o.customFields;
-                    const rid = Number((_l = cf.deliveryStaffId) !== null && _l !== void 0 ? _l : NaN);
+                    const rid = Number((_p = cf.deliveryStaffId) !== null && _p !== void 0 ? _p : NaN);
                     if (!Number.isFinite(rid) || !rid)
                         continue;
-                    const active = ['assigned', 'in_progress'].includes(String((_m = cf.deliveryStatus) !== null && _m !== void 0 ? _m : ''))
-                        || ['grabbed', 'owned_dispatched'].includes(String((_o = cf.hallStatus) !== null && _o !== void 0 ? _o : ''));
+                    const active = ['assigned', 'in_progress'].includes(String((_q = cf.deliveryStatus) !== null && _q !== void 0 ? _q : ''))
+                        || ['grabbed', 'owned_dispatched'].includes(String((_r = cf.hallStatus) !== null && _r !== void 0 ? _r : ''));
                     if (!active)
                         continue;
-                    load.set(rid, ((_p = load.get(rid)) !== null && _p !== void 0 ? _p : 0) + 1);
+                    load.set(rid, ((_s = load.get(rid)) !== null && _s !== void 0 ? _s : 0) + 1);
                 }
-                const pickRider = () => {
-                    var _a, _b;
-                    // eligible 已按「信用分高→最近活跃」排序：仅负载严格更低时才换人，平局保持原优先级
-                    let best = eligible[0];
-                    let bestLoad = (_a = load.get(Number(best.id))) !== null && _a !== void 0 ? _a : 0;
-                    for (const r of eligible) {
-                        const l = (_b = load.get(Number(r.id))) !== null && _b !== void 0 ? _b : 0;
-                        if (l < bestLoad) {
-                            best = r;
-                            bestLoad = l;
-                        }
-                    }
-                    return best;
+                // 调度 2.0 画像（P2-1）：准点率/楼栋熟练度/最近位置，失败按中性值回退
+                const riderStats = await this.loadRiderScoreStats(ctx, cfg).catch(() => ({
+                    onTime: new Map(),
+                    familiar: new Map(),
+                    locations: new Map(),
+                }));
+                const pickRider = (o) => {
+                    var _a, _b, _c;
+                    const cf = o.customFields;
+                    const candidates = eligible.map(r => {
+                        var _a, _b, _c, _d, _e, _f, _g, _h;
+                        const id = Number(r.id);
+                        const loc = riderStats.locations.get(id);
+                        return {
+                            id,
+                            credit: Number((_a = r.customFields.riderCredit) !== null && _a !== void 0 ? _a : 100),
+                            load: (_b = load.get(id)) !== null && _b !== void 0 ? _b : 0,
+                            onTimeRate: (_c = riderStats.onTime.get(id)) !== null && _c !== void 0 ? _c : null,
+                            familiarOrders: (_e = riderStats.familiar.get(`${id}|${String((_d = cf.buildingId) !== null && _d !== void 0 ? _d : '')}`)) !== null && _e !== void 0 ? _e : 0,
+                            stationPoint: String((_f = r.customFields.riderStationPoint) !== null && _f !== void 0 ? _f : '').trim() || null,
+                            lat: (_g = loc === null || loc === void 0 ? void 0 : loc.lat) !== null && _g !== void 0 ? _g : null,
+                            lng: (_h = loc === null || loc === void 0 ? void 0 : loc.lng) !== null && _h !== void 0 ? _h : null,
+                            entity: r,
+                        };
+                    });
+                    const best = (0, dispatch_scoring_1.pickRiderForOrder)(candidates, {
+                        buildingId: (_a = cf.buildingId) !== null && _a !== void 0 ? _a : null,
+                        handoverPointName: (_b = cf.handoverPointName) !== null && _b !== void 0 ? _b : null,
+                        pickup: this.pickupPointOf(cf),
+                    });
+                    return (_c = best === null || best === void 0 ? void 0 : best.entity) !== null && _c !== void 0 ? _c : null;
                 };
                 const stale = orders.filter(o => {
                     var _a;
@@ -500,10 +631,15 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                 }).sort((a, b) => this.enteredMs(a) - this.enteredMs(b));
                 for (const o of stale) {
                     try {
-                        const rider = pickRider();
+                        // 预约与强派仲裁：预约未过期且骑手仍在可派列表时，优先交给预约骑手
+                        const reserved = this.activeReservedRider(o, now);
+                        const reservedRider = reserved ? eligible.find(r => Number(r.id) === reserved) : undefined;
+                        const rider = reservedRider !== null && reservedRider !== void 0 ? reservedRider : pickRider(o);
+                        if (!rider)
+                            continue;
                         const ok = await this.grab.grabByRider(ctx, o.id, rider);
                         if (ok) {
-                            load.set(Number(rider.id), ((_q = load.get(Number(rider.id))) !== null && _q !== void 0 ? _q : 0) + 1);
+                            load.set(Number(rider.id), ((_t = load.get(Number(rider.id))) !== null && _t !== void 0 ? _t : 0) + 1);
                             core_2.Logger.warn(`Order ${o.code} auto-assigned to rider ${rider.id} (T2)`, 'CampusDispatch');
                         }
                         // 无论成败，该单已离开 open 大厅（成功→grabbed；失败→已被抢/已退款），
@@ -511,7 +647,7 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                         o.customFields.hallStatus = 'grabbed';
                     }
                     catch (e) {
-                        core_2.Logger.error(`T2 auto-assign failed for order ${(_r = o.code) !== null && _r !== void 0 ? _r : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
+                        core_2.Logger.error(`T2 auto-assign failed for order ${(_u = o.code) !== null && _u !== void 0 ? _u : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
                     }
                 }
             }
@@ -528,7 +664,7 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                     await this.refundNoRider(ctx, o, cfg);
                 }
                 catch (e) {
-                    core_2.Logger.error(`T4 auto-refund failed for order ${(_s = o.code) !== null && _s !== void 0 ? _s : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
+                    core_2.Logger.error(`T4 auto-refund failed for order ${(_v = o.code) !== null && _v !== void 0 ? _v : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
                 }
             }
         }
@@ -607,7 +743,7 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
      * 6) owned_dispatched 超 merchantAutoOpenMinutes 未送达交接点 → 回大厅并清空骑手
      */
     async sweepRouteTimeouts(ctx, cfg, orders, now) {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24;
         const minutes = (v, def) => (v !== null && v !== void 0 ? v : def) * 60000;
         const acceptMs = minutes(cfg.merchantAcceptMinutes, 5);
         const deliverMs = minutes(cfg.merchantAutoOpenMinutes, 15);
@@ -640,6 +776,8 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                         // hallEnteredAt 是自营池无人接单的计时锚点（不可沿用 createdAt，否则下一轮立即判超时）。
                         // 同时清空骑手指派/取餐残留，避免旧值让取餐判断错。
                         const enteredAt = new Date();
+                        // P1-4 第一段波次：同店铺+同交接点的转自营单共用组 id，骑手可整组接单
+                        const waveGid = this.waveGroupId(ctx, cf);
                         const moved = await this.hall.transitionFrom(ctx, Number(o.id), ['pending_merchant'], {
                             hallStatus: 'owned_pool',
                             hallEnteredAt: enteredAt,
@@ -649,14 +787,16 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                             assignedAt: null,
                             pickedUpAt: null,
                             campusCause: 'merchant_accept_timeout',
+                            routeGroupId: waveGid,
                         });
                         if (!moved)
                             continue;
-                        core_2.Logger.warn(`Order ${o.code} merchant accept timeout → owned pool`, 'CampusDispatch');
+                        core_2.Logger.warn(`Order ${o.code} merchant accept timeout → owned pool (wave ${waveGid})`, 'CampusDispatch');
                         void ((_d = this.feishu) === null || _d === void 0 ? void 0 : _d.pushEvent('exception', '商户接单超时（转自营）', `订单 ${o.code} 商户 ${(_e = cfg.merchantAcceptMinutes) !== null && _e !== void 0 ? _e : 5} 分钟未接单，已转自营快递池等待骑手接单。`, o.code, o.code));
                         cf.hallStatus = 'owned_pool';
                         cf.hallEnteredAt = enteredAt;
                         cf.deliveryPlan = 'owned';
+                        cf.routeGroupId = waveGid;
                     }
                     else {
                         const moved = await this.hall.transitionFrom(ctx, Number(o.id), ['pending_merchant'], {
@@ -681,19 +821,34 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                 //     遗留 accepted 单会永久卡死（不退款、不进墙、不告警）。
                 if (cf.hallStatus === 'accepted' && (route === 'R1' || route === 'R2')
                     && now - this.enteredMs(o) > deliverMs) {
-                    const moved = await this.hall.transitionFrom(ctx, Number(o.id), ['accepted'], {
-                        hallStatus: 'open',
-                        hallEnteredAt: new Date(),
-                        deliveryPlan: 'campus_rider',
-                        handoverMode: '',
-                        campusCause: 'merchant_cooking_timeout',
-                    });
+                    // 商户已点「转邻达帮」的第一段订单（deliveryPlan=owned）不能被出餐超时降级回抢单大厅：
+                    // 否则 deliveryPlan 被改写为 campus_rider，骑手端「自营任务」永远看不到该单。
+                    // 兜底改为直接进自营池，保持 owned 语义，由自营骑手接单后到店处理出餐异常。
+                    const ownedFirstLeg = route === 'R1' && String((_h = cf.deliveryPlan) !== null && _h !== void 0 ? _h : '') === 'owned';
+                    const patch = ownedFirstLeg
+                        ? {
+                            hallStatus: 'owned_pool',
+                            hallEnteredAt: new Date(),
+                            deliveryPlan: 'owned',
+                            handoverMode: '',
+                            campusCause: 'merchant_cooking_timeout',
+                        }
+                        : {
+                            hallStatus: 'open',
+                            hallEnteredAt: new Date(),
+                            deliveryPlan: 'campus_rider',
+                            handoverMode: '',
+                            campusCause: 'merchant_cooking_timeout',
+                        };
+                    const moved = await this.hall.transitionFrom(ctx, Number(o.id), ['accepted'], patch);
                     if (!moved)
                         continue;
-                    core_2.Logger.warn(`Order ${o.code} ${route} cooking timeout → hall`, 'CampusDispatch');
-                    void ((_h = this.feishu) === null || _h === void 0 ? void 0 : _h.pushEvent('exception', '商户出餐超时', `订单 ${o.code} 商户 ${(_j = cfg.merchantAutoOpenMinutes) !== null && _j !== void 0 ? _j : 15} 分钟未出餐（${route}），已回抢单大厅。`, o.code, o.code));
-                    cf.hallStatus = 'open';
-                    cf.deliveryPlan = 'campus_rider';
+                    core_2.Logger.warn(`Order ${o.code} ${route} cooking timeout → ${ownedFirstLeg ? 'owned pool' : 'hall'}`, 'CampusDispatch');
+                    void ((_j = this.feishu) === null || _j === void 0 ? void 0 : _j.pushEvent('exception', '商户出餐超时', ownedFirstLeg
+                        ? `订单 ${o.code} 商户 ${(_k = cfg.merchantAutoOpenMinutes) !== null && _k !== void 0 ? _k : 15} 分钟未出餐（${route}），已转自营池等待骑手接单。`
+                        : `订单 ${o.code} 商户 ${(_l = cfg.merchantAutoOpenMinutes) !== null && _l !== void 0 ? _l : 15} 分钟未出餐（${route}），已回抢单大厅。`, o.code, o.code));
+                    cf.hallStatus = ownedFirstLeg ? 'owned_pool' : 'open';
+                    cf.deliveryPlan = ownedFirstLeg ? 'owned' : 'campus_rider';
                     cf.handoverMode = '';
                     cf.hallEnteredAt = new Date();
                     continue;
@@ -712,8 +867,8 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                     if (!moved)
                         continue;
                     core_2.Logger.warn(`Order ${o.code} merchant deliver timeout → hall`, 'CampusDispatch');
-                    void ((_k = this.feishu) === null || _k === void 0 ? void 0 : _k.pushEvent('exception', '商户送达交接点超时', `订单 ${o.code} 商户 ${(_l = cfg.merchantAutoOpenMinutes) !== null && _l !== void 0 ? _l : 15} 分钟未送达交接点，已回抢单大厅。`, o.code, o.code));
-                    (_m = this.notify) === null || _m === void 0 ? void 0 : _m.user(ctx, Number(o.id), 'deliveryFallback', '超时转传信者配送', (_o = cfg.h5BaseUrl) !== null && _o !== void 0 ? _o : undefined);
+                    void ((_m = this.feishu) === null || _m === void 0 ? void 0 : _m.pushEvent('exception', '商户送达交接点超时', `订单 ${o.code} 商户 ${(_o = cfg.merchantAutoOpenMinutes) !== null && _o !== void 0 ? _o : 15} 分钟未送达交接点，已回抢单大厅。`, o.code, o.code));
+                    (_p = this.notify) === null || _p === void 0 ? void 0 : _p.user(ctx, Number(o.id), 'deliveryFallback', '超时转传信者配送', (_q = cfg.h5BaseUrl) !== null && _q !== void 0 ? _q : undefined);
                     cf.hallStatus = 'open';
                     cf.hallEnteredAt = enteredAt;
                     continue;
@@ -734,8 +889,8 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                     if (!moved)
                         continue;
                     core_2.Logger.warn(`Order ${o.code} external push timeout → hall`, 'CampusDispatch');
-                    void ((_p = this.feishu) === null || _p === void 0 ? void 0 : _p.pushEvent('exception', '外部快递推送超时', `订单 ${o.code} ${(_q = cfg.externalPushTimeoutMinutes) !== null && _q !== void 0 ? _q : 10} 分钟未推送外部快递，已回抢单大厅。`, o.code, o.code));
-                    (_r = this.notify) === null || _r === void 0 ? void 0 : _r.user(ctx, Number(o.id), 'deliveryFallback', '超时转传信者配送', (_s = cfg.h5BaseUrl) !== null && _s !== void 0 ? _s : undefined);
+                    void ((_r = this.feishu) === null || _r === void 0 ? void 0 : _r.pushEvent('exception', '外部快递推送超时', `订单 ${o.code} ${(_s = cfg.externalPushTimeoutMinutes) !== null && _s !== void 0 ? _s : 10} 分钟未推送外部快递，已回抢单大厅。`, o.code, o.code));
+                    (_t = this.notify) === null || _t === void 0 ? void 0 : _t.user(ctx, Number(o.id), 'deliveryFallback', '超时转传信者配送', (_u = cfg.h5BaseUrl) !== null && _u !== void 0 ? _u : undefined);
                     cf.hallStatus = 'open';
                     cf.hallEnteredAt = enteredAt;
                     continue;
@@ -743,34 +898,34 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                 // 4) 已推送但久未接单/取货 → 取消并回落。
                 //    平台已接单/取货（accepted/pickup）不按 fallbackMs 取消，避免把在途骑手干掉；
                 //    但仍设 3×fallbackMs 硬上限，防止「接单后永不送达」永久占用。
-                const tpState = String((_t = cf.thirdPartyState) !== null && _t !== void 0 ? _t : '');
+                const tpState = String((_v = cf.thirdPartyState) !== null && _v !== void 0 ? _v : '');
                 // 离开 third_party 后清理取消失败计数，避免 Map 随历史单增长
                 if (cf.hallStatus !== 'third_party') {
                     this.externalCancelFails.delete(o.code);
-                    await ((_u = this.dedupe) === null || _u === void 0 ? void 0 : _u.del(`dispatch:cancel_fail:${o.code}`));
+                    await ((_w = this.dedupe) === null || _w === void 0 ? void 0 : _w.del(`dispatch:cancel_fail:${o.code}`));
                 }
                 const inDelivery = tpState === 'accepted' || tpState === 'pickup';
                 // §6 异常态（平台判定运力失败/拒收/破损等）：同样不等待，先告警 + 通知顾客，再由下方 tpStale 取消回落。
                 // 去重键带外部运单号：回落重推后新运单异常会再次告警。
-                const exceptionKey = `${o.code}:${String((_v = cf.thirdPartyNo) !== null && _v !== void 0 ? _v : '')}`;
+                const exceptionKey = `${o.code}:${String((_x = cf.thirdPartyNo) !== null && _x !== void 0 ? _x : '')}`;
                 // R7：工单关闭后回写 exceptionResolvedAt → 同一异常不再重复告警/建单
                 const exceptionResolved = !!cf.exceptionResolvedAt;
                 if (tpState !== 'exception') {
                     this.externalExceptionAlertedAt.delete(exceptionKey);
-                    await ((_w = this.dedupe) === null || _w === void 0 ? void 0 : _w.del(`dispatch:exception_alert:${exceptionKey}`));
+                    await ((_y = this.dedupe) === null || _y === void 0 ? void 0 : _y.del(`dispatch:exception_alert:${exceptionKey}`));
                 }
                 else if (!exceptionResolved
                     && cf.hallStatus === 'third_party'
                     && (await this.shouldAlertExternalException(exceptionKey))) {
-                    core_2.Logger.warn(`Order ${o.code} external courier exception (${String((_x = cf.thirdPartyNo) !== null && _x !== void 0 ? _x : '-')})`, 'CampusDispatch');
+                    core_2.Logger.warn(`Order ${o.code} external courier exception (${String((_z = cf.thirdPartyNo) !== null && _z !== void 0 ? _z : '-')})`, 'CampusDispatch');
                     const ticketId = await this.createExceptionTicket(ctx, {
                         dedupeKey: `third_party:${exceptionKey}`,
                         order: o,
                         cf,
-                        content: `外部运单异常：平台 ${String((_y = cf.thirdPartyProvider) !== null && _y !== void 0 ? _y : '-')}，运单 ${String((_z = cf.thirdPartyNo) !== null && _z !== void 0 ? _z : '-')}，订单卡在 third_party。请核实运单状态与外部平台沟通，处置后关闭本工单。`,
+                        content: `外部运单异常：平台 ${String((_0 = cf.thirdPartyProvider) !== null && _0 !== void 0 ? _0 : '-')}，运单 ${String((_1 = cf.thirdPartyNo) !== null && _1 !== void 0 ? _1 : '-')}，订单卡在 third_party。请核实运单状态与外部平台沟通，处置后关闭本工单。`,
                     });
-                    void ((_0 = this.feishu) === null || _0 === void 0 ? void 0 : _0.pushEvent('exception', '外部运单异常', `订单 ${o.code} 外部运单${cf.thirdPartyNo ? ` ${cf.thirdPartyNo}` : ''} 状态异常，${ticketId ? `已建工单 #${ticketId}` : '请尽快人工核实'}；超时将自动取消并回落。`, o.code, `${o.code}:external_exception`));
-                    (_1 = this.notify) === null || _1 === void 0 ? void 0 : _1.user(ctx, Number(o.id), 'deliveryFallback', '运力异常，重新派送', (_2 = cfg.h5BaseUrl) !== null && _2 !== void 0 ? _2 : undefined);
+                    void ((_2 = this.feishu) === null || _2 === void 0 ? void 0 : _2.pushEvent('exception', '外部运单异常', `订单 ${o.code} 外部运单${cf.thirdPartyNo ? ` ${cf.thirdPartyNo}` : ''} 状态异常，${ticketId ? `已建工单 #${ticketId}` : '请尽快人工核实'}；超时将自动取消并回落。`, o.code, `${o.code}:external_exception`));
+                    (_3 = this.notify) === null || _3 === void 0 ? void 0 : _3.user(ctx, Number(o.id), 'deliveryFallback', '运力异常，重新派送', (_4 = cfg.h5BaseUrl) !== null && _4 !== void 0 ? _4 : undefined);
                 }
                 const tpElapsed = cf.thirdPartyDispatchAt
                     ? now - new Date(cf.thirdPartyDispatchAt).getTime()
@@ -782,7 +937,7 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                 if (cf.hallStatus === 'third_party' && tpAlertMs > 0 && tpElapsed >= tpAlertMs && tpElapsed < fallbackMs) {
                     const mins = Math.round(tpElapsed / 60000);
                     const dedupeKey = `third_party_alert:${o.code}`;
-                    void ((_3 = this.feishu) === null || _3 === void 0 ? void 0 : _3.pushEvent('alert', '📦 外部快递在途超时', `订单 ${o.code} 外部快递已在途 ${mins} 分钟（状态：${tpState || '未知'}），${(_4 = cfg.externalFallbackMinutes) !== null && _4 !== void 0 ? _4 : 20} 分钟后将自动回落。`, o.code, dedupeKey));
+                    void ((_5 = this.feishu) === null || _5 === void 0 ? void 0 : _5.pushEvent('alert', '📦 外部快递在途超时', `订单 ${o.code} 外部快递已在途 ${mins} 分钟（状态：${tpState || '未知'}），${(_6 = cfg.externalFallbackMinutes) !== null && _6 !== void 0 ? _6 : 20} 分钟后将自动回落。`, o.code, dedupeKey));
                 }
                 if (cf.hallStatus === 'third_party' && tpStale) {
                     // 取消失败绝不回落/重推：外部运单仍有效，回落后再推会产生双运单双份运费。
@@ -814,15 +969,15 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                                     dedupeKey: `third_party_cancel:${exceptionKey}`,
                                     order: o,
                                     cf,
-                                    content: `外部运单取消失败：平台 ${String((_5 = cf.thirdPartyProvider) !== null && _5 !== void 0 ? _5 : '-')}，运单 ${String((_6 = cf.thirdPartyNo) !== null && _6 !== void 0 ? _6 : '-')}，连续 ${failN} 轮取消未确认。订单保持 third_party 不回落（防双运单双份运费），请人工核实平台运单状态后关闭本工单。`,
+                                    content: `外部运单取消失败：平台 ${String((_7 = cf.thirdPartyProvider) !== null && _7 !== void 0 ? _7 : '-')}，运单 ${String((_8 = cf.thirdPartyNo) !== null && _8 !== void 0 ? _8 : '-')}，连续 ${failN} 轮取消未确认。订单保持 third_party 不回落（防双运单双份运费），请人工核实平台运单状态后关闭本工单。`,
                                 })
                                 : null;
-                            void ((_7 = this.feishu) === null || _7 === void 0 ? void 0 : _7.pushEvent('exception', '外部运单取消失败', `订单 ${o.code} 外部运单连续 ${failN} 轮取消未确认（${String((_8 = cf.thirdPartyNo) !== null && _8 !== void 0 ? _8 : '-')}），已保持 third_party 不回落；${ticketId ? `已建工单 #${ticketId}` : '请人工核实平台运单状态'}。`, o.code, `${o.code}:cancel_failed`));
+                            void ((_9 = this.feishu) === null || _9 === void 0 ? void 0 : _9.pushEvent('exception', '外部运单取消失败', `订单 ${o.code} 外部运单连续 ${failN} 轮取消未确认（${String((_10 = cf.thirdPartyNo) !== null && _10 !== void 0 ? _10 : '-')}），已保持 third_party 不回落；${ticketId ? `已建工单 #${ticketId}` : '请人工核实平台运单状态'}。`, o.code, `${o.code}:cancel_failed`));
                         }
                         continue;
                     }
                     this.externalCancelFails.delete(o.code);
-                    await ((_9 = this.dedupe) === null || _9 === void 0 ? void 0 : _9.del(`dispatch:cancel_fail:${o.code}`));
+                    await ((_11 = this.dedupe) === null || _11 === void 0 ? void 0 : _11.del(`dispatch:cancel_fail:${o.code}`));
                     // cancel() 成功时内部已按路线回写本地状态（R2 待推送 / R3 大厅）；未推送（skipped）时本地补写
                     if (skipped) {
                         const patch = route === 'R2'
@@ -840,7 +995,7 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                     }
                     cf.thirdPartyState = 'cancelled';
                     core_2.Logger.warn(`Order ${o.code} external fallback (${route})`, 'CampusDispatch');
-                    void ((_10 = this.feishu) === null || _10 === void 0 ? void 0 : _10.pushEvent('exception', '外部快递超时回落', `订单 ${o.code} 外部快递 ${(_11 = cfg.externalFallbackMinutes) !== null && _11 !== void 0 ? _11 : 20} 分钟未接单/取货，已回落（${route}）。`, o.code, `${o.code}:fallback`));
+                    void ((_12 = this.feishu) === null || _12 === void 0 ? void 0 : _12.pushEvent('exception', '外部快递超时回落', `订单 ${o.code} 外部快递 ${(_13 = cfg.externalFallbackMinutes) !== null && _13 !== void 0 ? _13 : 20} 分钟未接单/取货，已回落（${route}）。`, o.code, `${o.code}:fallback`));
                 }
                 // 5) 自营快递池久无人接单 → 回抢单大厅（传信者兜底）
                 if (cf.hallStatus === 'owned_pool'
@@ -856,15 +1011,15 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                     if (!moved)
                         continue;
                     core_2.Logger.warn(`Order ${o.code} owned pool timeout → hall`, 'CampusDispatch');
-                    void ((_12 = this.feishu) === null || _12 === void 0 ? void 0 : _12.pushEvent('exception', '自营快递无人接单', `订单 ${o.code} 自营快递池 ${(_13 = cfg.merchantAutoOpenMinutes) !== null && _13 !== void 0 ? _13 : 15} 分钟无人接单，已回抢单大厅。`, o.code, o.code));
-                    (_14 = this.notify) === null || _14 === void 0 ? void 0 : _14.user(ctx, Number(o.id), 'deliveryFallback', '超时转传信者配送', (_15 = cfg.h5BaseUrl) !== null && _15 !== void 0 ? _15 : undefined);
+                    void ((_14 = this.feishu) === null || _14 === void 0 ? void 0 : _14.pushEvent('exception', '自营快递无人接单', `订单 ${o.code} 自营快递池 ${(_15 = cfg.merchantAutoOpenMinutes) !== null && _15 !== void 0 ? _15 : 15} 分钟无人接单，已回抢单大厅。`, o.code, o.code));
+                    (_16 = this.notify) === null || _16 === void 0 ? void 0 : _16.user(ctx, Number(o.id), 'deliveryFallback', '超时转传信者配送', (_17 = cfg.h5BaseUrl) !== null && _17 !== void 0 ? _17 : undefined);
                     cf.hallStatus = 'open';
                     cf.hallEnteredAt = enteredAt;
                     continue;
                 }
                 // 6) 自营快递已派出但久未送达交接点 → 回抢单大厅（已取餐在途单除外：只告警、不回收）
                 if (cf.hallStatus === 'owned_dispatched' && cf.assignedAt
-                    && String((_16 = cf.deliveryStatus) !== null && _16 !== void 0 ? _16 : '') !== 'in_progress'
+                    && String((_18 = cf.deliveryStatus) !== null && _18 !== void 0 ? _18 : '') !== 'in_progress'
                     && now - new Date(cf.assignedAt).getTime() > deliverMs) {
                     const enteredAt = new Date();
                     const moved = await this.hall.transitionFrom(ctx, Number(o.id), ['owned_dispatched'], {
@@ -880,8 +1035,8 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                     if (!moved)
                         continue;
                     core_2.Logger.warn(`Order ${o.code} owned courier timeout → hall`, 'CampusDispatch');
-                    void ((_17 = this.feishu) === null || _17 === void 0 ? void 0 : _17.pushEvent('exception', '自营快递送达超时', `订单 ${o.code} 自营快递 ${(_18 = cfg.merchantAutoOpenMinutes) !== null && _18 !== void 0 ? _18 : 15} 分钟未送达交接点，已回抢单大厅。`, o.code, o.code));
-                    (_19 = this.notify) === null || _19 === void 0 ? void 0 : _19.user(ctx, Number(o.id), 'deliveryFallback', '超时转传信者配送', (_20 = cfg.h5BaseUrl) !== null && _20 !== void 0 ? _20 : undefined);
+                    void ((_19 = this.feishu) === null || _19 === void 0 ? void 0 : _19.pushEvent('exception', '自营快递送达超时', `订单 ${o.code} 自营快递 ${(_20 = cfg.merchantAutoOpenMinutes) !== null && _20 !== void 0 ? _20 : 15} 分钟未送达交接点，已回抢单大厅。`, o.code, o.code));
+                    (_21 = this.notify) === null || _21 === void 0 ? void 0 : _21.user(ctx, Number(o.id), 'deliveryFallback', '超时转传信者配送', (_22 = cfg.h5BaseUrl) !== null && _22 !== void 0 ? _22 : undefined);
                     cf.hallStatus = 'open';
                     cf.hallEnteredAt = enteredAt;
                 }
@@ -904,7 +1059,7 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                                 cf.thirdPartyState = res.state;
                                 await this.thirdParty.onDeliveryStatus(ctx, {
                                     orderId: Number(o.id),
-                                    thirdPartyNo: String((_21 = cf.thirdPartyNo) !== null && _21 !== void 0 ? _21 : ''),
+                                    thirdPartyNo: String((_23 = cf.thirdPartyNo) !== null && _23 !== void 0 ? _23 : ''),
                                     status: res.state,
                                 });
                                 core_2.Logger.info(`Order ${o.code} external status synced → ${res.state}`, 'CampusDispatch');
@@ -917,7 +1072,7 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
                 }
             }
             catch (e) {
-                core_2.Logger.error(`route timeout sweep failed for order ${(_22 = o.code) !== null && _22 !== void 0 ? _22 : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
+                core_2.Logger.error(`route timeout sweep failed for order ${(_24 = o.code) !== null && _24 !== void 0 ? _24 : o.id}: ${e === null || e === void 0 ? void 0 : e.message}`, 'CampusDispatch');
             }
         }
     }
@@ -1060,6 +1215,22 @@ let DispatchJobService = DispatchJobService_1 = class DispatchJobService {
         const assignedMs = new Date(cf.assignedAt).getTime();
         const preAssignMs = assignedMs - this.createdMs(order);
         return preAssignMs > deliveredMs - assignedMs ? 'merchant' : 'rider';
+    }
+    /**
+     * 第一段波次组 id（P1-4）：同商户、同交接点的 R1 单在 10 分钟窗口内共用组 id，
+     * 自营骑手可一次接走整组（H5 按 routeGroupId 聚合展示 + 批量接单）。
+     * 窗口过期后重开新组，避免不同时段的单被长期绑在一起。
+     */
+    waveGroupId(ctx, cf) {
+        var _a, _b;
+        const key = `${ctx.channelId}|${String((_a = cf.storeId) !== null && _a !== void 0 ? _a : '')}|${String((_b = cf.handoverPointName) !== null && _b !== void 0 ? _b : '')}`;
+        const now = Date.now();
+        const hit = this.waveCache.get(key);
+        if (hit && now - hit.at <= DispatchJobService_1.WAVE_WINDOW_MS)
+            return hit.gid;
+        const gid = `wave-${now}-${Math.random().toString(36).slice(2, 8)}`;
+        this.waveCache.set(key, { gid, at: now });
+        return gid;
     }
     /**
      * T1.5 多单顺路打包（plan 3.3）：同渠道 hallStatus='open' 的 R1/R3 配送单
@@ -1400,6 +1571,8 @@ DispatchJobService.SCAN_BUCKETS = [
 ];
 /** 即时单（无 deliverySlotId）打包时间窗：入厅时间差 ≤10min 视为顺路 */
 DispatchJobService.ROUTE_IMM_WINDOW_MIN = 10;
+/** 第一段波次（P1-4）：同店铺+同交接点的 R1 商户超时转自营单，在该窗口内共用一个波次组 id */
+DispatchJobService.WAVE_WINDOW_MS = 10 * 60000;
 exports.DispatchJobService = DispatchJobService = DispatchJobService_1 = __decorate([
     (0, common_1.Injectable)(),
     __metadata("design:paramtypes", [core_2.TransactionalConnection,
@@ -1413,6 +1586,7 @@ exports.DispatchJobService = DispatchJobService = DispatchJobService_1 = __decor
         campus_notify_service_1.CampusNotifyService,
         compensation_task_service_1.CompensationTaskService,
         support_service_1.SupportService,
-        campus_dedupe_service_1.CampusDedupeService])
+        campus_dedupe_service_1.CampusDedupeService,
+        relay_reservation_service_1.RelayReservationService])
 ], DispatchJobService);
 //# sourceMappingURL=dispatch-job.service.js.map

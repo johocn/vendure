@@ -312,7 +312,7 @@ let RiderOpsService = class RiderOpsService {
     // ---------------- 导航坐标 ----------------
     /** 骑手配送导航：店铺取货点 + 收货楼栋坐标（gcj02），供 uni.openLocation 使用 */
     async riderNav(ctx, orderId) {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4;
         const customer = await this.requireCustomer(ctx);
         if (String((_b = (_a = customer.customFields) === null || _a === void 0 ? void 0 : _a.riderStatus) !== null && _b !== void 0 ? _b : '') !== 'approved')
             throw new core_1.ForbiddenError();
@@ -337,21 +337,43 @@ let RiderOpsService = class RiderOpsService {
                 where: { id: buildingId },
             });
         }
+        // 接力段位：R1/R2 第一段送交接点、第二段从交接点取货；handoverAt 由入厅时写入。
+        // 第二段判定以 handoverAt 为主、hallStatus=grabbed/delivered 兜底（历史单缺 handoverAt 时不至于导回店铺）。
+        const route = String((_k = cf.fulfillmentRoute) !== null && _k !== void 0 ? _k : '');
+        const isRelay = route === 'R1' || route === 'R2';
+        const hallStatus = String((_l = cf.hallStatus) !== null && _l !== void 0 ? _l : '');
+        const isSecondLeg = isRelay && (cf.handoverAt != null || hallStatus === 'grabbed' || hallStatus === 'delivered');
+        // 显式段位（1/2）：前端不再靠 handoverAt 推断，避免历史单缺字段被当成第一段导错方向
+        const leg = isSecondLeg ? 2 : 1;
+        const hoLat = cf.handoverPointLat != null ? Number(cf.handoverPointLat) : NaN;
+        const hoLng = cf.handoverPointLng != null ? Number(cf.handoverPointLng) : NaN;
+        // 多商户（p48）：优先读下单快照的店铺坐标，历史单/未快照单回退渠道兜底坐标
+        const snapStoreLat = cf.storeLat != null ? Number(cf.storeLat) : NaN;
+        const snapStoreLng = cf.storeLng != null ? Number(cf.storeLng) : NaN;
         return {
             orderId: order.id,
             orderCode: order.code,
-            storeName: String((_m = (_l = ((_k = order.channels) !== null && _k !== void 0 ? _k : [])[0]) === null || _l === void 0 ? void 0 : _l.code) !== null && _m !== void 0 ? _m : ''),
-            storeAddress: (_o = cfg === null || cfg === void 0 ? void 0 : cfg.storeAddress) !== null && _o !== void 0 ? _o : null,
-            storePhone: (_p = cfg === null || cfg === void 0 ? void 0 : cfg.storePhone) !== null && _p !== void 0 ? _p : null,
-            storeLat: (_q = cfg === null || cfg === void 0 ? void 0 : cfg.storeLat) !== null && _q !== void 0 ? _q : null,
-            storeLng: (_r = cfg === null || cfg === void 0 ? void 0 : cfg.storeLng) !== null && _r !== void 0 ? _r : null,
-            buildingName: (_s = building === null || building === void 0 ? void 0 : building.name) !== null && _s !== void 0 ? _s : null,
-            buildingDetail: (_t = building === null || building === void 0 ? void 0 : building.detail) !== null && _t !== void 0 ? _t : ((_u = cf.deliveryDetail) !== null && _u !== void 0 ? _u : null),
-            buildingLat: (_v = building === null || building === void 0 ? void 0 : building.lat) !== null && _v !== void 0 ? _v : null,
-            buildingLng: (_w = building === null || building === void 0 ? void 0 : building.lng) !== null && _w !== void 0 ? _w : null,
-            campusZone: (_x = cf.campusZone) !== null && _x !== void 0 ? _x : null,
-            note: (_y = cf.note) !== null && _y !== void 0 ? _y : null,
-            deliveryStatus: (_z = cf.deliveryStatus) !== null && _z !== void 0 ? _z : null,
+            // 店铺名前端按语言回退为「取货点」；快照为空时回退渠道兜底配置
+            storeId: (_m = cf.storeId) !== null && _m !== void 0 ? _m : null,
+            storeName: (_o = cf.storeName) !== null && _o !== void 0 ? _o : null,
+            storeAddress: (_q = (_p = cf.storeAddress) !== null && _p !== void 0 ? _p : cfg === null || cfg === void 0 ? void 0 : cfg.storeAddress) !== null && _q !== void 0 ? _q : null,
+            storePhone: (_s = (_r = cf.storePhone) !== null && _r !== void 0 ? _r : cfg === null || cfg === void 0 ? void 0 : cfg.storePhone) !== null && _s !== void 0 ? _s : null,
+            storeLat: Number.isFinite(snapStoreLat) ? snapStoreLat : ((_t = cfg === null || cfg === void 0 ? void 0 : cfg.storeLat) !== null && _t !== void 0 ? _t : null),
+            storeLng: Number.isFinite(snapStoreLng) ? snapStoreLng : ((_u = cfg === null || cfg === void 0 ? void 0 : cfg.storeLng) !== null && _u !== void 0 ? _u : null),
+            buildingName: (_v = building === null || building === void 0 ? void 0 : building.name) !== null && _v !== void 0 ? _v : null,
+            buildingDetail: (_w = building === null || building === void 0 ? void 0 : building.detail) !== null && _w !== void 0 ? _w : ((_x = cf.deliveryDetail) !== null && _x !== void 0 ? _x : null),
+            buildingLat: (_y = building === null || building === void 0 ? void 0 : building.lat) !== null && _y !== void 0 ? _y : null,
+            buildingLng: (_z = building === null || building === void 0 ? void 0 : building.lng) !== null && _z !== void 0 ? _z : null,
+            fulfillmentRoute: route || null,
+            isSecondLeg,
+            leg,
+            handoverPointName: (_0 = cf.handoverPointName) !== null && _0 !== void 0 ? _0 : null,
+            handoverPointAddress: (_1 = cf.handoverPointAddress) !== null && _1 !== void 0 ? _1 : null,
+            handoverPointLat: Number.isFinite(hoLat) ? hoLat : null,
+            handoverPointLng: Number.isFinite(hoLng) ? hoLng : null,
+            campusZone: (_2 = cf.campusZone) !== null && _2 !== void 0 ? _2 : null,
+            note: (_3 = cf.note) !== null && _3 !== void 0 ? _3 : null,
+            deliveryStatus: (_4 = cf.deliveryStatus) !== null && _4 !== void 0 ? _4 : null,
         };
     }
 };

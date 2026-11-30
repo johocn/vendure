@@ -13,5 +13,6 @@ export declare class TelemetryAdminResolver {
     constructor(telemetry: TelemetryService);
     campusTrackEventStats(ctx: RequestContext): Promise<any>;
     campusTrackEventList(ctx: RequestContext, eventName?: string, skip?: number, take?: number): Promise<any>;
+    campusPlatformAdStats(ctx: RequestContext, take?: number): Promise<any>;
     campusErrorReportList(ctx: RequestContext, level?: string, skip?: number, take?: number): Promise<any>;
 }

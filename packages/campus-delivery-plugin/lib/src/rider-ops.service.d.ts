@@ -66,15 +66,23 @@ export declare class RiderOpsService {
     riderNav(ctx: RequestContext, orderId: ID): Promise<{
         orderId: ID;
         orderCode: string;
-        storeName: string;
-        storeAddress: string | null;
-        storePhone: string | null;
+        storeId: any;
+        storeName: any;
+        storeAddress: any;
+        storePhone: any;
         storeLat: number | null;
         storeLng: number | null;
         buildingName: string | null;
         buildingDetail: any;
         buildingLat: number | null;
         buildingLng: number | null;
+        fulfillmentRoute: string | null;
+        isSecondLeg: boolean;
+        leg: number;
+        handoverPointName: any;
+        handoverPointAddress: any;
+        handoverPointLat: number | null;
+        handoverPointLng: number | null;
         campusZone: any;
         note: any;
         deliveryStatus: any;

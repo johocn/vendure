@@ -17,6 +17,7 @@ const graphql_1 = require("@nestjs/graphql");
 const core_1 = require("@vendure/core");
 const permissions_1 = require("./permissions");
 const merchant_admin_service_1 = require("./merchant-admin.service");
+const campus_merchant_store_service_1 = require("./campus-merchant-store.service");
 /** JSON 字符串入参解析：语法错误直接以 UserInputError 反馈给后台，避免落库脏数据 */
 function parseJson(raw) {
     try {
@@ -31,8 +32,18 @@ function parseJsonList(raw) {
     return (raw !== null && raw !== void 0 ? raw : []).filter(s => String(s !== null && s !== void 0 ? s : '').trim() !== '').map(s => parseJson(String(s)));
 }
 let MerchantAdminResolver = class MerchantAdminResolver {
-    constructor(merchant) {
+    constructor(merchant, merchantStores) {
         this.merchant = merchant;
+        this.merchantStores = merchantStores;
+    }
+    /** 商户取货店铺（多商户，p48）：本渠道店铺列表，供商品归属选择 */
+    async campusMyMerchantStores(ctx) {
+        return this.merchantStores.listForMerchant(ctx);
+    }
+    /** 商品归属取货店铺：storeId 为空=跟随渠道默认店铺 */
+    async campusMerchantSetProductStore(ctx, productId, storeId) {
+        await this.merchantStores.setProductStore(ctx, productId, storeId !== null && storeId !== void 0 ? storeId : null);
+        return true;
     }
     /** 商家接单工作台看板：本渠道待接单/备餐中/待取货/配送中 + 今日完成 */
     async campusMerchantBoard(ctx) {
@@ -96,6 +107,10 @@ let MerchantAdminResolver = class MerchantAdminResolver {
     }
     async campusMerchantAcceptOrder(ctx, orderId) {
         return this.merchant.acceptOrder(ctx, orderId);
+    }
+    /** 商户无法自送：R1 第一段转邻达帮（自营）配送，出餐后进入自营池等骑手接单 */
+    async campusMerchantRequestOwned(ctx, orderId) {
+        return this.merchant.requestOwned(ctx, orderId);
     }
     /** 商家侧顾客联系方式（号码保护）：开启后仅返回脱敏/虚拟号 */
     async campusMerchantCustomerContact(ctx, orderId) {
@@ -558,16 +573,34 @@ let MerchantAdminResolver = class MerchantAdminResolver {
     async campusMerchantPickupOwned(ctx, orderId) {
         return this.merchant.pickupOwned(ctx, orderId);
     }
-    /** R1：商户送达校园交接点（之后由传信者接力） */
-    async campusMerchantMarkHandoverArrived(ctx, orderId) {
-        return this.merchant.markHandoverArrived(ctx, orderId);
+    /** R1：商户送达校园交接点（之后由传信者接力）；photos 为送达证据（必填 1-6 张） */
+    async campusMerchantMarkHandoverArrived(ctx, orderId, photos) {
+        return this.merchant.markHandoverArrived(ctx, orderId, photos);
     }
     /** 自营快递送达：R1/R2 到交接点，R3 到学生（商户可确认，运营调度也可代确认） */
-    async campusMerchantMarkOwnedArrived(ctx, orderId) {
-        return this.merchant.markOwnedArrived(ctx, orderId);
+    async campusMerchantMarkOwnedArrived(ctx, orderId, photos) {
+        return this.merchant.markOwnedArrived(ctx, orderId, photos);
     }
 };
 exports.MerchantAdminResolver = MerchantAdminResolver;
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusMerchant),
+    __param(0, (0, core_1.Ctx)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext]),
+    __metadata("design:returntype", Promise)
+], MerchantAdminResolver.prototype, "campusMyMerchantStores", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusMerchant),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('productId')),
+    __param(2, (0, graphql_1.Args)({ name: 'storeId', nullable: true })),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Object]),
+    __metadata("design:returntype", Promise)
+], MerchantAdminResolver.prototype, "campusMerchantSetProductStore", null);
 __decorate([
     (0, graphql_1.Query)(),
     (0, core_1.Allow)(permissions_1.CampusPermissions.CampusMerchant),
@@ -703,6 +736,15 @@ __decorate([
     __metadata("design:paramtypes", [core_1.RequestContext, Object]),
     __metadata("design:returntype", Promise)
 ], MerchantAdminResolver.prototype, "campusMerchantAcceptOrder", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusMerchant),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('orderId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:returntype", Promise)
+], MerchantAdminResolver.prototype, "campusMerchantRequestOwned", null);
 __decorate([
     (0, graphql_1.Query)(),
     (0, core_1.Allow)(permissions_1.CampusPermissions.CampusMerchant),
@@ -1799,8 +1841,9 @@ __decorate([
     (0, core_1.Allow)(permissions_1.CampusPermissions.CampusMerchant),
     __param(0, (0, core_1.Ctx)()),
     __param(1, (0, graphql_1.Args)('orderId')),
+    __param(2, (0, graphql_1.Args)({ name: 'photos', type: () => [String], nullable: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Array]),
     __metadata("design:returntype", Promise)
 ], MerchantAdminResolver.prototype, "campusMerchantMarkHandoverArrived", null);
 __decorate([
@@ -1808,12 +1851,14 @@ __decorate([
     (0, core_1.Allow)(permissions_1.CampusPermissions.CampusMerchant, permissions_1.CampusPermissions.CampusDispatch),
     __param(0, (0, core_1.Ctx)()),
     __param(1, (0, graphql_1.Args)('orderId')),
+    __param(2, (0, graphql_1.Args)({ name: 'photos', type: () => [String], nullable: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Array]),
     __metadata("design:returntype", Promise)
 ], MerchantAdminResolver.prototype, "campusMerchantMarkOwnedArrived", null);
 exports.MerchantAdminResolver = MerchantAdminResolver = __decorate([
     (0, graphql_1.Resolver)(),
-    __metadata("design:paramtypes", [merchant_admin_service_1.MerchantAdminService])
+    __metadata("design:paramtypes", [merchant_admin_service_1.MerchantAdminService,
+        campus_merchant_store_service_1.CampusMerchantStoreService])
 ], MerchantAdminResolver);
 //# sourceMappingURL=merchant-admin.resolver.js.map

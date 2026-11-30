@@ -54,6 +54,20 @@ export declare class HallGrabService {
         customFields: any;
     }[]>;
     /**
+     * 自营任务池（骑手端「自营任务」入口）：跨营业渠道 owned_pool 单。
+     * 口径与 hallAll 一致，仅 hallStatus 不同；返回结构复用 CampusHallOrder（channelId/channelName）。
+     */
+    ownedPoolAll(ctx: RequestContext): Promise<{
+        id: ID;
+        code: string;
+        total: number;
+        shipping: number;
+        createdAt: Date;
+        channelId: string;
+        channelName: string;
+        customFields: any;
+    }[]>;
+    /**
      * P3-1 接单班次联动：店铺开启 shiftCheckEnabled 后，骑手仅能在后台登记的排班时段内抢单。
      * 默认关闭（不改变既有抢单行为）；跨零点班次按「开始日 + 次日结束」判定。
      */

@@ -89,10 +89,15 @@ let CloudPrintService = class CloudPrintService {
     /** 云打印一张订单小票：失败不抛给调用方（自动触发时不能因打印机故障卡住接单） */
     async printOrder(ctx, orderId, trigger) {
         var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
-        const order = await this.connection.getRepository(ctx, core_1.Order).findOne({
-            where: { id: orderId },
-            relations: ['channels', 'lines', 'lines.productVariant'],
-        });
+        // join 一次取回：channels 是多对多，与 lines 一起加载会触发 RelationIdLoader 并行查询
+        const order = await this.connection
+            .getRepository(ctx, core_1.Order)
+            .createQueryBuilder('o')
+            .leftJoinAndSelect('o.channels', 'channel')
+            .leftJoinAndSelect('o.lines', 'line')
+            .leftJoinAndSelect('line.productVariant', 'variant')
+            .where('o.id = :id', { id: orderId })
+            .getOne();
         if (!order)
             throw new core_1.UserInputError('订单不存在');
         const inChannel = (_a = order.channels) === null || _a === void 0 ? void 0 : _a.some(c => String(c.id) === String(ctx.channelId));

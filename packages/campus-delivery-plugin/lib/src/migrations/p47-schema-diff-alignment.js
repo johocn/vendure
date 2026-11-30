@@ -611,14 +611,23 @@ let P47SchemaDiffAlignmentMigration = class P47SchemaDiffAlignmentMigration {
         this.connection = connection;
     }
     async onApplicationBootstrap() {
-        var _a, _b;
+        var _a, _b, _c, _d;
         const qr = this.connection.createQueryRunner();
         let created = 0;
         let dropped = 0;
         let constraints = 0;
         try {
             for (const statement of exports.p47CreateIndexSql) {
-                const before = await qr.query(`SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = $1`, [(_a = /"([^"]+)"/.exec(statement)) === null || _a === void 0 ? void 0 : _a[1]]);
+                // 目标表不存在时跳过：对应插件未启用（如 wechat_support_ticket），
+                // 避免单条索引失败中断后续全部对齐步骤
+                const targetTable = (_a = /ON "([^"]+)"/.exec(statement)) === null || _a === void 0 ? void 0 : _a[1];
+                if (targetTable) {
+                    const tableCheck = await qr.query(`SELECT to_regclass($1) AS reg`, [`public."${targetTable}"`]);
+                    if (!((_b = tableCheck[0]) === null || _b === void 0 ? void 0 : _b.reg)) {
+                        continue;
+                    }
+                }
+                const before = await qr.query(`SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = $1`, [(_c = /"([^"]+)"/.exec(statement)) === null || _c === void 0 ? void 0 : _c[1]]);
                 await qr.query(statement);
                 if (!before.length) {
                     created++;
@@ -630,7 +639,7 @@ let P47SchemaDiffAlignmentMigration = class P47SchemaDiffAlignmentMigration {
             }
             await qr.query(exports.p47VarcharAlignSql);
             for (const statement of exports.p47ConstraintSql) {
-                const before = await qr.query(`SELECT 1 FROM pg_constraint WHERE conname = $1`, [(_b = /CONSTRAINT "([^"]+)"/.exec(statement)) === null || _b === void 0 ? void 0 : _b[1]]);
+                const before = await qr.query(`SELECT 1 FROM pg_constraint WHERE conname = $1`, [(_d = /CONSTRAINT "([^"]+)"/.exec(statement)) === null || _d === void 0 ? void 0 : _d[1]]);
                 await qr.query(statement);
                 if (!before.length) {
                     constraints++;

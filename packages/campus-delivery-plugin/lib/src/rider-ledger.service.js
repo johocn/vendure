@@ -94,7 +94,7 @@ let RiderLedgerService = class RiderLedgerService {
                 + 'COALESCE(SUM(e.tip), 0)::int AS "sumTip", COUNT(*)::int AS total '
                 + `FROM rider_earning e LEFT JOIN "order" o ON o.id = e."orderId" WHERE ${whereSql}`, params),
             this.connection.rawConnection.query('SELECT e.id, e."orderId", o.code AS "orderCode", e."riderCustomerId", '
-                + 'e.amount, e.tip, e.status, e."createdAt" '
+                + 'e.amount, e.tip, e.bonus, e.status, e."createdAt" '
                 + `FROM rider_earning e LEFT JOIN "order" o ON o.id = e."orderId" WHERE ${whereSql} `
                 + 'ORDER BY e."createdAt" DESC, e.id DESC LIMIT $' + (params.length + 1)
                 + ' OFFSET $' + (params.length + 2), [...params, safeTake, safeSkip]),
@@ -104,7 +104,7 @@ let RiderLedgerService = class RiderLedgerService {
         const nameOf = await this.riderNames(ctx, rows.map(r => Number(r.riderCustomerId)));
         return {
             items: rows.map(r => {
-                var _a, _b, _c, _d, _e;
+                var _a, _b, _c, _d, _e, _f;
                 return ({
                     id: String(r.id),
                     orderId: String(r.orderId),
@@ -113,7 +113,8 @@ let RiderLedgerService = class RiderLedgerService {
                     riderName: (_b = nameOf.get(Number(r.riderCustomerId))) !== null && _b !== void 0 ? _b : '骑手',
                     amount: Number((_c = r.amount) !== null && _c !== void 0 ? _c : 0),
                     tip: Number((_d = r.tip) !== null && _d !== void 0 ? _d : 0),
-                    status: String((_e = r.status) !== null && _e !== void 0 ? _e : ''),
+                    bonus: Number((_e = r.bonus) !== null && _e !== void 0 ? _e : 0),
+                    status: String((_f = r.status) !== null && _f !== void 0 ? _f : ''),
                     createdAt: r.createdAt,
                 });
             }),

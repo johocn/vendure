@@ -33,6 +33,11 @@ export declare class CodCollectionService {
     codPayments(ctx: RequestContext, orderId: ID | number): Promise<Payment[]>;
     /** 是否还有待收 COD 支付（骑手送达前用于「实收金额必填」判定） */
     requiresCash(ctx: RequestContext, orderId: ID | number): Promise<boolean>;
+    /** 待收 COD 金额（单位：分）：codPayments 已限定 COD 支付，这里只取仍为 Authorized 的待收笔 */
+    pendingCash(ctx: RequestContext, orderId: ID | number): Promise<{
+        required: boolean;
+        amount: number;
+    }>;
     /**
      * 登记一笔 COD 收款并结算对应支付。
      * 幂等：同一支付 + 同一环节 + 同一幂等键重复提交返回原记录；已有 confirmed 收款但幂等键不同则拒绝。

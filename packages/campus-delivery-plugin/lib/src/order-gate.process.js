@@ -12,6 +12,7 @@ const business_hours_1 = require("./business-hours");
 const daily_limit_1 = require("./daily-limit");
 const closure_calendar_1 = require("./closure-calendar");
 const route_matrix_1 = require("./route-matrix");
+const merchant_store_1 = require("./merchant-store");
 /**
  * 下单前置闸门（进入 ArrangingPayment 时校验）：
  * 1) 店铺营业状态：营业时间（Channel.customFields.waimaiBusinessHours）+ 营业日历休业（§70）+ 临时休息，
@@ -122,7 +123,7 @@ async function hasChannelCampusZone(conn, channelId, zoneName) {
 }
 exports.campusOrderGateProcess = {
     async onTransitionStart(fromState, toState, { ctx, order }) {
-        var _a, _b, _c, _d, _e;
+        var _a, _b, _c, _d, _e, _f, _g;
         if (toState !== 'ArrangingPayment')
             return;
         const cf = ((_a = order.customFields) !== null && _a !== void 0 ? _a : {});
@@ -190,6 +191,23 @@ exports.campusOrderGateProcess = {
                     if (!hasZone)
                         throw new CampusNoZoneError();
                 }
+            }
+        }
+        // 6) 取货店铺快照（多商户，p48）：商品可能分属不同商户档口，一单只能有一个取货点。
+        //    跨店购物车直接拦截；否则按「商品归属店铺 → 渠道默认店铺 → 渠道兜底坐标」快照到订单。
+        if (!isErrand && String((_f = cf.orderKind) !== null && _f !== void 0 ? _f : '') !== 'assistant') {
+            const resolution = await (0, merchant_store_1.resolveOrderStoreSnapshot)(conn.rawConnection, Number(ctx.channelId), Number(order.id));
+            if (resolution.conflictStoreIds.length) {
+                throw new core_1.UserInputError(merchant_store_1.MULTI_STORE_CART_MESSAGE);
+            }
+            try {
+                await (0, merchant_store_1.writeOrderStoreSnapshot)(conn.getRepository(ctx, core_1.Order).manager, Number(order.id), resolution.snapshot);
+                Object.assign(cf, resolution.snapshot);
+            }
+            catch (e) {
+                // 快照列缺失/迁移未完成时不阻断下单：riderNav 会回退渠道兜底坐标
+                // eslint-disable-next-line no-console
+                console.error('[order-gate] 店铺快照写入失败:', (_g = e === null || e === void 0 ? void 0 : e.message) !== null && _g !== void 0 ? _g : e);
             }
         }
     },
