@@ -18,9 +18,11 @@ __exportStar(require("./src/plugin"), exports);
 __exportStar(require("./src/types"), exports);
 __exportStar(require("./src/constants"), exports);
 __exportStar(require("./src/subscribe-message-log.entity"), exports);
+__exportStar(require("./src/wechat-subscribe-scene.entity"), exports);
 __exportStar(require("./src/channel-custom-fields"), exports);
 __exportStar(require("./src/wechat-message-provider"), exports);
 __exportStar(require("./src/default-wechat-message-provider"), exports);
 __exportStar(require("./src/subscribe-message.service"), exports);
 __exportStar(require("./src/subscribe-message-admin.resolver"), exports);
+__exportStar(require("./src/subscribe-message-shop.resolver"), exports);
 //# sourceMappingURL=index.js.map

@@ -1,10 +1,12 @@
 import { RequestContext } from '@vendure/core';
 import { SendSubscribeMessageInput, SendSubscribeMessageResult, WechatMessageProvider } from './wechat-message-provider';
 /**
- * 默认微信订阅消息 Provider。
+ * 默认微信消息 Provider（服务号模板消息）。
  *
  * 微信 appId/appSecret 从 channel.customFields.authConfig 读取
  * （兼容 cjk-plugin 的 TenantAuthConfig struct，字段路径 overrides.wechat.appId/appSecret）。
+ * 未带 scene 时使用普通模板消息接口 /cgi-bin/message/template/send；
+ * 带 scene 时使用一次性订阅消息接口 /cgi-bin/message/template/subscribe，模板为单 content 字段。
  * 若 appSecret 被加密（前缀 enc:），使用 AUTH_SECRET 环境变量按 AES-256-GCM 解密，
  * 算法与 cjk-plugin 的 auth/crypto.ts 一致。
  *

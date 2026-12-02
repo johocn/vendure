@@ -14,9 +14,11 @@ import { SUBSCRIBE_MESSAGE_PLUGIN_OPTIONS, WECHAT_MESSAGE_PROVIDER, loggerCtx } 
 import { DefaultWechatMessageProvider } from './default-wechat-message-provider';
 import { SubscribeMessageAdminResolver } from './subscribe-message-admin.resolver';
 import { SubscribeMessageLog } from './subscribe-message-log.entity';
+import { SubscribeMessageShopResolver } from './subscribe-message-shop.resolver';
 import { SubscribeMessageService } from './subscribe-message.service';
 import { WechatSubscribeMessagePluginOptions } from './types';
 import { WechatMessageProvider } from './wechat-message-provider';
+import { WechatSubscribeScene } from './wechat-subscribe-scene.entity';
 
 const { gql } = require('graphql-tag');
 
@@ -67,9 +69,29 @@ const adminSchema = () => gql`
     }
 `;
 
+const shopSchema = () => gql`
+    type WechatSubscribeAuthUrl {
+        scene: Int!
+        url: String!
+    }
+
+    input ConfirmWechatSubscribeAuthInput {
+        reserved: String!
+        openid: String
+        templateId: String
+        action: String!
+        scene: Int
+    }
+
+    extend type Mutation {
+        createWechatSubscribeAuthUrl(redirectUrl: String): WechatSubscribeAuthUrl!
+        confirmWechatSubscribeAuth(input: ConfirmWechatSubscribeAuthInput!): Boolean!
+    }
+`;
+
 @VendurePlugin({
     imports: [PluginCommonModule],
-    entities: [SubscribeMessageLog],
+    entities: [SubscribeMessageLog, WechatSubscribeScene],
     providers: [
         { provide: SUBSCRIBE_MESSAGE_PLUGIN_OPTIONS, useFactory: () => WechatSubscribeMessagePlugin.options },
         {
@@ -85,6 +107,10 @@ const adminSchema = () => gql`
     adminApiExtensions: {
         schema: adminSchema,
         resolvers: [SubscribeMessageAdminResolver],
+    },
+    shopApiExtensions: {
+        schema: shopSchema,
+        resolvers: [SubscribeMessageShopResolver],
     },
     configuration: config => {
         config.customFields = {

@@ -21,7 +21,9 @@ const constants_1 = require("./constants");
 const default_wechat_message_provider_1 = require("./default-wechat-message-provider");
 const subscribe_message_admin_resolver_1 = require("./subscribe-message-admin.resolver");
 const subscribe_message_log_entity_1 = require("./subscribe-message-log.entity");
+const subscribe_message_shop_resolver_1 = require("./subscribe-message-shop.resolver");
 const subscribe_message_service_1 = require("./subscribe-message.service");
+const wechat_subscribe_scene_entity_1 = require("./wechat-subscribe-scene.entity");
 const { gql } = require('graphql-tag');
 const adminSchema = () => gql `
     type SubscribeMessageLog implements Node {
@@ -67,6 +69,25 @@ const adminSchema = () => gql `
 
     extend type Query {
         subscribeMessageLogs(options: SubscribeMessageLogListOptions): SubscribeMessageLogList!
+    }
+`;
+const shopSchema = () => gql `
+    type WechatSubscribeAuthUrl {
+        scene: Int!
+        url: String!
+    }
+
+    input ConfirmWechatSubscribeAuthInput {
+        reserved: String!
+        openid: String
+        templateId: String
+        action: String!
+        scene: Int
+    }
+
+    extend type Mutation {
+        createWechatSubscribeAuthUrl(redirectUrl: String): WechatSubscribeAuthUrl!
+        confirmWechatSubscribeAuth(input: ConfirmWechatSubscribeAuthInput!): Boolean!
     }
 `;
 let WechatSubscribeMessagePlugin = WechatSubscribeMessagePlugin_1 = class WechatSubscribeMessagePlugin {
@@ -142,7 +163,7 @@ WechatSubscribeMessagePlugin.options = {};
 exports.WechatSubscribeMessagePlugin = WechatSubscribeMessagePlugin = WechatSubscribeMessagePlugin_1 = __decorate([
     (0, core_1.VendurePlugin)({
         imports: [core_1.PluginCommonModule],
-        entities: [subscribe_message_log_entity_1.SubscribeMessageLog],
+        entities: [subscribe_message_log_entity_1.SubscribeMessageLog, wechat_subscribe_scene_entity_1.WechatSubscribeScene],
         providers: [
             { provide: constants_1.SUBSCRIBE_MESSAGE_PLUGIN_OPTIONS, useFactory: () => WechatSubscribeMessagePlugin.options },
             {
@@ -159,6 +180,10 @@ exports.WechatSubscribeMessagePlugin = WechatSubscribeMessagePlugin = WechatSubs
         adminApiExtensions: {
             schema: adminSchema,
             resolvers: [subscribe_message_admin_resolver_1.SubscribeMessageAdminResolver],
+        },
+        shopApiExtensions: {
+            schema: shopSchema,
+            resolvers: [subscribe_message_shop_resolver_1.SubscribeMessageShopResolver],
         },
         configuration: config => {
             var _a, _b, _c;

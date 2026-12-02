@@ -13,12 +13,17 @@ const core_1 = require("@vendure/core");
 const constants_1 = require("./constants");
 const ENC_PREFIX = 'enc:';
 const TOKEN_URL = 'https://api.weixin.qq.com/cgi-bin/token';
-const SEND_URL = 'https://api.weixin.qq.com/cgi-bin/message/subscribe/send';
+const SEND_URL = 'https://api.weixin.qq.com/cgi-bin/message/template/send';
+const SUBSCRIBE_URL = 'https://api.weixin.qq.com/cgi-bin/message/template/subscribe';
+/** 一次性订阅消息标题（微信要求 15 字以内） */
+const SUBSCRIBE_TITLE = '订单通知';
 /**
- * 默认微信订阅消息 Provider。
+ * 默认微信消息 Provider（服务号模板消息）。
  *
  * 微信 appId/appSecret 从 channel.customFields.authConfig 读取
  * （兼容 cjk-plugin 的 TenantAuthConfig struct，字段路径 overrides.wechat.appId/appSecret）。
+ * 未带 scene 时使用普通模板消息接口 /cgi-bin/message/template/send；
+ * 带 scene 时使用一次性订阅消息接口 /cgi-bin/message/template/subscribe，模板为单 content 字段。
  * 若 appSecret 被加密（前缀 enc:），使用 AUTH_SECRET 环境变量按 AES-256-GCM 解密，
  * 算法与 cjk-plugin 的 auth/crypto.ts 一致。
  *
@@ -63,17 +68,22 @@ let DefaultWechatMessageProvider = class DefaultWechatMessageProvider {
         catch (e) {
             return { success: false, error: (_a = e === null || e === void 0 ? void 0 : e.message) !== null && _a !== void 0 ? _a : String(e) };
         }
+        const isOneTimeSubscribe = input.scene != null;
         const body = {
             touser: input.openid,
             template_id: input.templateId,
             data: input.data,
         };
-        if (input.page)
-            body.page = input.page;
-        if (input.miniprogramState)
-            body.miniprogram_state = input.miniprogramState;
+        // 公众号模板消息/一次性订阅消息均只支持完整 URL 跳转，小程序页面路径不下发
+        if (input.page && /^https?:\/\//i.test(input.page))
+            body.url = input.page;
+        if (isOneTimeSubscribe) {
+            body.scene = String(input.scene);
+            body.title = SUBSCRIBE_TITLE;
+        }
+        const endpoint = isOneTimeSubscribe ? SUBSCRIBE_URL : SEND_URL;
         try {
-            const resp = await fetch(`${SEND_URL}?access_token=${encodeURIComponent(accessToken)}`, {
+            const resp = await fetch(`${endpoint}?access_token=${encodeURIComponent(accessToken)}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
@@ -143,7 +153,8 @@ let DefaultWechatMessageProvider = class DefaultWechatMessageProvider {
         }
     }
     getCryptoKey() {
-        const secret = process.env.AUTH_SECRET || 'default-dev-key-change-in-prod';
+        // 必须与 cjk-plugin 的 authSecret 回落值保持一致，否则线上未设置 AUTH_SECRET 时无法解密 appSecret
+        const secret = process.env.AUTH_SECRET || 'dev-auth-secret-key';
         return (0, crypto_1.scryptSync)(secret, 'vendure-auth-salt', 32);
     }
 };
