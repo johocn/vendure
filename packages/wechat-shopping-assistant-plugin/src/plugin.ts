@@ -19,6 +19,7 @@ import { GeoService } from './geo.service';
 import { AssistantOrderService } from './order.service';
 import { AssistantSearchService } from './search-adapter';
 import { SessionService } from './session.service';
+import { AssistantTablesMigration } from './migrations/assistant-tables.migration';
 import { ShoppingSessionFlowColumnsMigration } from './migrations/shopping-session-flow-columns.migration';
 import { StoreLocatorService } from './store-locator.service';
 import { SupportTicketAdminResolver } from './support-ticket-admin.resolver';
@@ -81,6 +82,7 @@ const adminSchema = () => gql`
         GeoService,
         StoreLocatorService,
         SupportTicketService,
+        AssistantTablesMigration,
         ShoppingSessionFlowColumnsMigration,
         CityCatalogService,
         TenantRouterService,

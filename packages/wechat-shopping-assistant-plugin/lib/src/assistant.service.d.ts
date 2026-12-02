@@ -133,6 +133,15 @@ export declare class AssistantService {
     private preflightOrder;
     /** MsgId 幂等：插入成功=首次处理；唯一键冲突=重复推送，直接跳过 */
     claimInboundDedup(msg: WechatInboundMessage): Promise<boolean>;
+    /**
+     * 统一回调（URL 不带 channel）时解析租户渠道：
+     * ① 会话最近活跃渠道 → ② 该用户最近下单渠道 → ③ 用户所属渠道 → ④ 平台默认渠道。
+     * 返回渠道 token；都取不到时回 '1'（默认渠道 ID）。
+     */
+    private resolveInboundChannelToken;
+    private channelTokenById;
+    /** 平台默认渠道（__default_channel__）token；查不到回 '1' */
+    private defaultChannelToken;
     private resolveChannelId;
     /** 地址流程目标渠道：优先复用既有会话的渠道（用户在该渠道搜的品），无会话按消息渠道 token */
     private resolveSessionChannelId;

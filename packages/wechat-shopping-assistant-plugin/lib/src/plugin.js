@@ -34,6 +34,7 @@ const geo_service_1 = require("./geo.service");
 const order_service_1 = require("./order.service");
 const search_adapter_1 = require("./search-adapter");
 const session_service_1 = require("./session.service");
+const assistant_tables_migration_1 = require("./migrations/assistant-tables.migration");
 const shopping_session_flow_columns_migration_1 = require("./migrations/shopping-session-flow-columns.migration");
 const store_locator_service_1 = require("./store-locator.service");
 const support_ticket_admin_resolver_1 = require("./support-ticket-admin.resolver");
@@ -113,6 +114,7 @@ exports.WechatShoppingAssistantPlugin = WechatShoppingAssistantPlugin = WechatSh
             geo_service_1.GeoService,
             store_locator_service_1.StoreLocatorService,
             support_ticket_service_1.SupportTicketService,
+            assistant_tables_migration_1.AssistantTablesMigration,
             shopping_session_flow_columns_migration_1.ShoppingSessionFlowColumnsMigration,
             city_catalog_service_1.CityCatalogService,
             tenant_router_service_1.TenantRouterService,

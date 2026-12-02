@@ -97,6 +97,9 @@ let AssistantService = class AssistantService {
         if (msg.msgType === 'event') {
             return msg.event === 'subscribe' ? (0, card_builder_1.buildWelcomeText)(msg.fromUserName) : null;
         }
+        // 统一回调 URL（不带 channel）：按用户自动识别租户，兜底平台默认渠道
+        if (!msg.channelToken)
+            msg.channelToken = await this.resolveInboundChannelToken(msg);
         if (msg.msgType === 'location')
             return this.handleLocationMessage(msg);
         if (msg.msgType !== 'text' || !msg.content)
@@ -1263,6 +1266,75 @@ let AssistantService = class AssistantService {
         catch (_a) {
             core_1.Logger.info(`Duplicated wechat message skipped: ${dedupKey}`, constants_1.loggerCtx);
             return false;
+        }
+    }
+    /**
+     * 统一回调（URL 不带 channel）时解析租户渠道：
+     * ① 会话最近活跃渠道 → ② 该用户最近下单渠道 → ③ 用户所属渠道 → ④ 平台默认渠道。
+     * 返回渠道 token；都取不到时回 '1'（默认渠道 ID）。
+     */
+    async resolveInboundChannelToken(msg) {
+        var _a, _b, _c;
+        try {
+            const session = await this.sessionService.getActive(msg.fromUserName);
+            if (session === null || session === void 0 ? void 0 : session.channelId) {
+                const token = await this.channelTokenById(session.channelId);
+                if (token)
+                    return token;
+            }
+        }
+        catch (_d) {
+            // 会话读取失败继续兜底
+        }
+        const customer = await this.customerBinding.findCustomerByOpenid(msg.fromUserName);
+        if (customer) {
+            try {
+                const lastOrder = await this.connection.getRepository(core_1.Order).findOne({
+                    where: { customerId: customer.id },
+                    relations: { channels: true },
+                    order: { createdAt: 'DESC' },
+                });
+                const token = (_b = (_a = lastOrder === null || lastOrder === void 0 ? void 0 : lastOrder.channels) === null || _a === void 0 ? void 0 : _a[0]) === null || _b === void 0 ? void 0 : _b.token;
+                if (token)
+                    return token;
+            }
+            catch (_e) {
+                // 订单渠道查询失败继续兜底
+            }
+            try {
+                const withChannels = await this.connection.getRepository(core_1.Customer).findOne({
+                    where: { id: customer.id },
+                    relations: { channels: true },
+                });
+                const channel = (_c = withChannels === null || withChannels === void 0 ? void 0 : withChannels.channels) === null || _c === void 0 ? void 0 : _c.find(c => { var _a; return ((_a = c.customFields) === null || _a === void 0 ? void 0 : _a.enabled) !== false; });
+                if (channel === null || channel === void 0 ? void 0 : channel.token)
+                    return channel.token;
+            }
+            catch (_f) {
+                // 渠道关联查询失败继续兜底
+            }
+        }
+        return this.defaultChannelToken();
+    }
+    async channelTokenById(channelId) {
+        var _a;
+        try {
+            const channel = await this.connection.getRepository(core_1.Channel).findOne({ where: { id: channelId } });
+            return (_a = channel === null || channel === void 0 ? void 0 : channel.token) !== null && _a !== void 0 ? _a : null;
+        }
+        catch (_b) {
+            return null;
+        }
+    }
+    /** 平台默认渠道（__default_channel__）token；查不到回 '1' */
+    async defaultChannelToken() {
+        var _a, _b;
+        try {
+            const { items } = await this.channelService.findAll(core_1.RequestContext.empty());
+            return (_b = (_a = items.find(c => c.code === '__default_channel__')) === null || _a === void 0 ? void 0 : _a.token) !== null && _b !== void 0 ? _b : '1';
+        }
+        catch (_c) {
+            return '1';
         }
     }
     async resolveChannelId(channelToken) {
