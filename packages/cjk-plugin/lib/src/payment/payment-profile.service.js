@@ -242,6 +242,19 @@ let PaymentProfileService = class PaymentProfileService {
         return profile !== null && profile !== void 0 ? profile : undefined;
     }
     /**
+     * 全局微信支付兜底档案：租户未配置自己的默认支付档案时使用。
+     * 约定 code = `wechatpay-global`（后台“微信支付兜底档案”）。
+     */
+    async findGlobalFallback(ctx) {
+        const profile = await this.connection
+            .getRepository(ctx, payment_profile_entity_1.PaymentProfile)
+            .findOne({
+            where: { isGlobal: true, code: 'wechatpay-global', enabled: true },
+            relations: ['paymentMethods'],
+        });
+        return profile !== null && profile !== void 0 ? profile : undefined;
+    }
+    /**
      * 解析变体绑定的档案集合（含默认回退）：
      * - 变体绑定的档案若已停用（enabled=false），视为未绑定，回退到租户默认档案；
      * - 回退命中（含租户默认）同样排除停用档案（见 getTenantDefault）；

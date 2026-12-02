@@ -62,7 +62,10 @@ export class PaymentProfileShopResolver {
 
     @Query()
     async resolvePaymentMethodsForChannel(@Ctx() ctx: RequestContext) {
-        const def = await this.service.getTenantDefault(ctx);
+        // 租户自己的默认支付档案优先；未配置时回落到全局微信支付兜底档案。
+        const def =
+            (await this.service.getTenantDefault(ctx)) ??
+            (await this.service.findGlobalFallback(ctx));
         if (def) {
             const ids = (def.paymentMethods ?? []).map(m => m.id);
             const full = await this.service.findPaymentMethodsByIds(ctx, ids);
@@ -74,7 +77,7 @@ export class PaymentProfileShopResolver {
                 return { id: m.id, code: m.code, mode: cfg?.mode ?? 'installment', options, name: m.translations?.[0]?.name ?? m.code };
             });
         }
-        // 无默认档案 → 返回当前可见的全部支付方式（沿用 service 既有 findAll 的租户可见过滤）
+        // 既无租户默认档案、也无全局兜底档案 → 返回当前可见的全部支付方式（兼容旧行为）
         const all = await this.service.findPaymentMethodsByIds(ctx, (await this.service.findAll(ctx)).items.flatMap(s => s.paymentMethods?.map(pm => pm.id) ?? []));
         return all.map((m: any) => ({ id: m.id, code: m.code, mode: 'installment', options: null, name: m.translations?.[0]?.name ?? m.code }));
     }
