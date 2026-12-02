@@ -1,6 +1,8 @@
 import * as crypto from 'crypto';
 import { Controller, Get, Post, Query, Body, BadRequestException } from '@nestjs/common';
-import { EventBus, Logger, RequestContext, ChannelService } from '@vendure/core';
+import { InjectConnection } from '@nestjs/typeorm';
+import { Connection } from 'typeorm';
+import { Channel, EventBus, Logger, RequestContext, ChannelService } from '@vendure/core';
 import { getAuthOverride } from '@vendure/cjk-plugin';
 import { WechatAuthPlugin } from './plugin';
 import { decryptMessage, verifySignature } from './wechat-message-crypto';
@@ -13,13 +15,12 @@ export class WechatMessageController {
     constructor(
         private channelService: ChannelService,
         private eventBus: EventBus,
+        @InjectConnection() private connection: Connection,
     ) {}
 
-    private async getCredentials(channelId: string) {
-        const ctx = RequestContext.empty();
-        const channel = await this.channelService.findOne(ctx, channelId as any);
-        if (!channel) throw new BadRequestException('Invalid channel');
-        const override = getAuthOverride({ channel } as any, 'wechat');
+    private async getCredentials(channelRef?: string) {
+        // 统一回调：不传 channel 时直接用插件级凭证（所有租户共用同一个服务号）
+        const override = channelRef ? await this.findChannelOverride(channelRef) : null;
         const token = override?.token || WechatAuthPlugin.options?.token;
         const encodingAESKey = override?.encodingAESKey || WechatAuthPlugin.options?.encodingAESKey;
         const appId = override?.appId || WechatAuthPlugin.options?.appId;
@@ -29,9 +30,20 @@ export class WechatMessageController {
         return { token, encodingAESKey, appId };
     }
 
+    /** 渠道级凭证覆盖（仅显式传 channel 时用到，兼容单租户专属服务号） */
+    private async findChannelOverride(channelRef: string) {
+        const ctx = RequestContext.empty();
+        // 兼容两种写法：channel=22（渠道 ID）或 channel=t21（渠道编码）
+        const channel = /^\d+$/.test(channelRef)
+            ? await this.channelService.findOne(ctx, channelRef as any)
+            : await this.connection.getRepository(Channel).findOne({ where: { code: channelRef } });
+        if (!channel) throw new BadRequestException('Invalid channel');
+        return getAuthOverride({ channel } as any, 'wechat');
+    }
+
     @Get()
     async verify(@Query() query: { signature?: string; timestamp?: string; nonce?: string; echostr?: string; channel?: string }) {
-        if (!query.channel || !query.signature || !query.timestamp || !query.nonce || !query.echostr) {
+        if (!query.signature || !query.timestamp || !query.nonce || !query.echostr) {
             throw new BadRequestException('Missing required query params');
         }
         const { token } = await this.getCredentials(query.channel);
@@ -43,7 +55,6 @@ export class WechatMessageController {
 
     @Post()
     async receive(@Query() query: { channel?: string; signature?: string; timestamp?: string; nonce?: string; encrypt_type?: string; msg_signature?: string }, @Body() body: any) {
-        if (!query.channel) throw new BadRequestException('Missing channel');
         const { token, encodingAESKey, appId } = await this.getCredentials(query.channel);
         // body 由插件注册的 text/xml 中间件解析为字符串；兼容 JSON 转发（{Encrypt} 形式）
         const isXmlString = typeof body === 'string';
@@ -62,7 +73,8 @@ export class WechatMessageController {
         }
         if (!xml.FromUserName || !xml.MsgType) return 'success';
         const message: WechatInboundMessage = {
-            channelToken: query.channel,
+            // 统一回调不传 channel：留空，由助手按 openid 自动识别租户，兜底平台默认渠道
+            channelToken: query.channel ?? '',
             msgType: xml.MsgType,
             fromUserName: xml.FromUserName,
             toUserName: xml.ToUserName ?? '',

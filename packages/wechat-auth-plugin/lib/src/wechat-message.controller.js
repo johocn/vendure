@@ -48,6 +48,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.WechatMessageController = void 0;
 const crypto = __importStar(require("crypto"));
 const common_1 = require("@nestjs/common");
+const typeorm_1 = require("@nestjs/typeorm");
+const typeorm_2 = require("typeorm");
 const core_1 = require("@vendure/core");
 const cjk_plugin_1 = require("@vendure/cjk-plugin");
 const plugin_1 = require("./plugin");
@@ -56,17 +58,15 @@ const constants_1 = require("./constants");
 const wechat_xml_1 = require("./wechat-xml");
 const wechat_message_events_1 = require("./wechat-message.events");
 let WechatMessageController = class WechatMessageController {
-    constructor(channelService, eventBus) {
+    constructor(channelService, eventBus, connection) {
         this.channelService = channelService;
         this.eventBus = eventBus;
+        this.connection = connection;
     }
-    async getCredentials(channelId) {
+    async getCredentials(channelRef) {
         var _a, _b, _c;
-        const ctx = core_1.RequestContext.empty();
-        const channel = await this.channelService.findOne(ctx, channelId);
-        if (!channel)
-            throw new common_1.BadRequestException('Invalid channel');
-        const override = (0, cjk_plugin_1.getAuthOverride)({ channel }, 'wechat');
+        // 统一回调：不传 channel 时直接用插件级凭证（所有租户共用同一个服务号）
+        const override = channelRef ? await this.findChannelOverride(channelRef) : null;
         const token = (override === null || override === void 0 ? void 0 : override.token) || ((_a = plugin_1.WechatAuthPlugin.options) === null || _a === void 0 ? void 0 : _a.token);
         const encodingAESKey = (override === null || override === void 0 ? void 0 : override.encodingAESKey) || ((_b = plugin_1.WechatAuthPlugin.options) === null || _b === void 0 ? void 0 : _b.encodingAESKey);
         const appId = (override === null || override === void 0 ? void 0 : override.appId) || ((_c = plugin_1.WechatAuthPlugin.options) === null || _c === void 0 ? void 0 : _c.appId);
@@ -75,8 +75,19 @@ let WechatMessageController = class WechatMessageController {
         }
         return { token, encodingAESKey, appId };
     }
+    /** 渠道级凭证覆盖（仅显式传 channel 时用到，兼容单租户专属服务号） */
+    async findChannelOverride(channelRef) {
+        const ctx = core_1.RequestContext.empty();
+        // 兼容两种写法：channel=22（渠道 ID）或 channel=t21（渠道编码）
+        const channel = /^\d+$/.test(channelRef)
+            ? await this.channelService.findOne(ctx, channelRef)
+            : await this.connection.getRepository(core_1.Channel).findOne({ where: { code: channelRef } });
+        if (!channel)
+            throw new common_1.BadRequestException('Invalid channel');
+        return (0, cjk_plugin_1.getAuthOverride)({ channel }, 'wechat');
+    }
     async verify(query) {
-        if (!query.channel || !query.signature || !query.timestamp || !query.nonce || !query.echostr) {
+        if (!query.signature || !query.timestamp || !query.nonce || !query.echostr) {
             throw new common_1.BadRequestException('Missing required query params');
         }
         const { token } = await this.getCredentials(query.channel);
@@ -87,9 +98,7 @@ let WechatMessageController = class WechatMessageController {
         return query.echostr;
     }
     async receive(query, body) {
-        var _a;
-        if (!query.channel)
-            throw new common_1.BadRequestException('Missing channel');
+        var _a, _b;
         const { token, encodingAESKey, appId } = await this.getCredentials(query.channel);
         // body 由插件注册的 text/xml 中间件解析为字符串；兼容 JSON 转发（{Encrypt} 形式）
         const isXmlString = typeof body === 'string';
@@ -112,10 +121,11 @@ let WechatMessageController = class WechatMessageController {
         if (!xml.FromUserName || !xml.MsgType)
             return 'success';
         const message = {
-            channelToken: query.channel,
+            // 统一回调不传 channel：留空，由助手按 openid 自动识别租户，兜底平台默认渠道
+            channelToken: (_a = query.channel) !== null && _a !== void 0 ? _a : '',
             msgType: xml.MsgType,
             fromUserName: xml.FromUserName,
-            toUserName: (_a = xml.ToUserName) !== null && _a !== void 0 ? _a : '',
+            toUserName: (_b = xml.ToUserName) !== null && _b !== void 0 ? _b : '',
             content: xml.Content,
             msgId: xml.MsgId,
             event: xml.Event,
@@ -153,7 +163,9 @@ __decorate([
 ], WechatMessageController.prototype, "receive", null);
 exports.WechatMessageController = WechatMessageController = __decorate([
     (0, common_1.Controller)('wechat/message'),
+    __param(2, (0, typeorm_1.InjectConnection)()),
     __metadata("design:paramtypes", [core_1.ChannelService,
-        core_1.EventBus])
+        core_1.EventBus,
+        typeorm_2.Connection])
 ], WechatMessageController);
 //# sourceMappingURL=wechat-message.controller.js.map
