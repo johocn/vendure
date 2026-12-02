@@ -73,7 +73,7 @@ import { MapProviderRegistry } from './map/map-provider-registry';
 import { MapService } from './map/map.service';
 import { MapAdminResolver } from './map/map-admin.resolver';
 import { MapShopResolver } from './map/map-shop.resolver';
-import { MapConfigEncryptionMigration, PayConfigEncryptionMigration, TenantMemberColumnMigration, AddTenantMemberRedeemProfiles, ChannelCustomColumnMigration, ShippingContactFlagMigration, StockTableMigration, ChannelInventoryModeColumnMigration, CollectionIconMigration, ReservationExpiresAtMigration, ReservationTtlColumnMigration, PickBatchHandoverColumnMigration, StocktakePostedDocIndexMigration, HotelOrderLineColumnMigration, HotelBookingCancelColumnsMigration, HotelBookingRescheduleColumnsMigration, PaymentProfileMethodTableMigration, PickupStoreLinkSoftDeleteMigration, PickupPermissionsRoleGrantMigration, ChannelEconColumnMigration } from './migrations';
+import { MapConfigEncryptionMigration, PayConfigEncryptionMigration, TenantMemberColumnMigration, AddTenantMemberRedeemProfiles, ChannelCustomColumnMigration, ShippingContactFlagMigration, StockTableMigration, ChannelInventoryModeColumnMigration, CollectionIconMigration, ReservationExpiresAtMigration, ReservationTtlColumnMigration, PickBatchHandoverColumnMigration, StocktakePostedDocIndexMigration, HotelOrderLineColumnMigration, HotelBookingCancelColumnsMigration, HotelBookingRescheduleColumnsMigration, PaymentProfileMethodTableMigration, PickupStoreLinkSoftDeleteMigration, PickupPermissionsRoleGrantMigration, ChannelEconColumnMigration, CustomerWechatColumnMigration } from './migrations';
 import { setRedeemScopeResolver } from '@vendure/coupon-plugin';
 import { AuthConfigService } from './auth/auth-config.service';
 import { PayConfigService } from './payment/pay-config.service';
@@ -229,6 +229,7 @@ function mergeCustomFields<T extends { name: string }>(
         MapConfigEncryptionMigration,
         PayConfigEncryptionMigration,
         TenantMemberColumnMigration,
+        CustomerWechatColumnMigration,
         AddTenantMemberRedeemProfiles,
         ChannelCustomColumnMigration,
         ChannelEconColumnMigration,
