@@ -54,6 +54,28 @@ export interface ShopChannelEntry {
     businessStatus: string | null;
     /** 起送/起售金额（暂无数据源 → null） */
     minPrice: number | null;
+    /** 渠道 ID（GraphQL channelId） */
+    channelId: number;
+    /** 月售（近 30 天订单数；餐饮优先 waimaiMonthlySales） */
+    monthlySales: number;
+    /** 预计送达（分钟） */
+    deliveryMinutes: number | null;
+    /** 基础配送费（分） */
+    deliveryFee: number | null;
+    /** 免配送门槛（分） */
+    freeShippingThreshold: number | null;
+    /** 优惠文案 */
+    promoText: string | null;
+    /** 优惠标签（最多 3 个） */
+    promoTags: string[];
+    /** 当前是否营业（按 Asia/Shanghai 与营业时间判断） */
+    openNow: boolean;
+    /** 配送半径（米；null=不限） */
+    serviceRadiusMeters: number | null;
+    /** 与请求定位的距离（米；未传定位为 null） */
+    distanceMeters: number | null;
+    /** 是否在配送范围内（未传定位或半径未配置为 null） */
+    serviceable: boolean | null;
     /** 平台首页店铺卡推荐商品（最多 3 个；无商品 → 空数组） */
     topProducts: ShopTopProduct[];
 }
@@ -109,10 +131,9 @@ export declare class DomainResolverService {
      *  - **token 只回填「当前已解析渠道」**：调用方自己的 token 本就在请求头里，
      *    其他渠道的 token 不应再由这个公开查询批量下发。 */
     listShopChannels(ctx: RequestContext): Promise<ShopChannelEntry[]>;
-    /** 平台首页「店铺发现」：按大类/细类/关键词筛选 + 服务端分页。
+    /** 平台首页「店铺发现」：按大类/细类/关键词/经济信息筛选 + 服务端分页。
      *  复用 listShopChannels 的可见性口径（停用渠道不返回、token 仅当前渠道）。
-     *  排序目前只有 recommend / official / name 三档真实可用；
-     *  rating / distance 因数据缺失会回退到 recommend，保证接口形状稳定。 */
+     *  传入 lat/lng 时计算距离与可达性；支持 recommend / name / distance / deliveryTime / rating 排序。 */
     discoverShopChannels(ctx: RequestContext, filter?: {
         group?: string | null;
         industry?: string | null;
@@ -125,6 +146,19 @@ export declare class DomainResolverService {
         /** 价格区间下限/上限（元，闭区间）；未配置价格的店铺不参与该筛选 */
         priceMin?: number | null;
         priceMax?: number | null;
+        /** 用户定位（GCJ-02） */
+        lat?: number | null;
+        lng?: number | null;
+        /** 仅返回可配送店铺 */
+        onlyServiceable?: boolean | null;
+        /** 有免配送途径：deliveryFee=0 或 freeShippingThreshold>0 */
+        freeDelivery?: boolean | null;
+        /** 起送价上限（分） */
+        maxMinOrder?: number | null;
+        /** 预计送达上限（分钟） */
+        maxDeliveryMinutes?: number | null;
+        /** 存在优惠标签 */
+        hasPromo?: boolean | null;
     }): Promise<ShopDiscoveryResult>;
     /** 推荐商品缓存：按语言缓存 60s，值为相对 preview 地址；图片前缀在响应时按请求域名拼接 */
     private readonly topProductsCache;
@@ -165,6 +199,10 @@ export declare class DomainResolverService {
     /** 一条 SQL 取多个渠道的推荐商品候选（每店最多取 3 条在内存里截断） */
     private loadTopProducts;
 }
+/** 两点球面距离（米），Haversine */
+export declare function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number;
+/** 按 Asia/Shanghai 判断营业时间；支持跨天（22:00-02:00）；未配置/格式不识别视为营业 */
+export declare function isOpenNow(hours: string | null, now?: Date): boolean;
 /**
  * Channel -> 公开店铺条目的纯函数映射（便于单测）。
  *

@@ -1,6 +1,7 @@
 export { MapConfigEncryptionMigration, MAP_CONFIG_MIGRATION_DONE } from './migrate-mapconfig-encryption';
 export { PayConfigEncryptionMigration, PAY_CONFIG_MIGRATION_DONE } from './migrate-payconfig-encryption';
 export { TenantMemberColumnMigration } from './migrate-tenant-member-column';
+export { CustomerWechatColumnMigration } from './migrate-customer-wechat-columns';
 export { AddTenantMemberRedeemProfiles } from './add-tenant-member-redeem-profiles';
 export { ChannelCustomColumnMigration } from './migrate-channel-custom-column';
 export { ShippingContactFlagMigration } from './migrate-shipping-contact-flags';
@@ -16,3 +17,4 @@ export { HotelBookingRescheduleColumnsMigration } from './migrate-hotel-booking-
 export { PaymentProfileMethodTableMigration } from './create-payment-profile-method-table';
 export { PickupStoreLinkSoftDeleteMigration } from './migrate-pickup-store-link-soft-delete';
 export { PickupPermissionsRoleGrantMigration } from './migrate-pickup-permissions-role-grant';
+export { ChannelEconColumnMigration } from './migrate-channel-econ-columns';

@@ -493,6 +493,7 @@ let TenantMemberService = class TenantMemberService {
     }
     /** 更新租户基础信息（仅超管）：name → shopName；domain → 默认外网域名。合并既有 customFields，仅覆盖传入字段。 */
     async updateChannel(ctx, channelId, input) {
+        var _a, _b, _c, _d, _e;
         const repo = this.connection.getRepository(ctx, core_1.Channel);
         const existing = await repo.findOne({ where: { id: String(channelId) } });
         const cf = new Map(Object.entries(((existing === null || existing === void 0 ? void 0 : existing.customFields) || {})));
@@ -512,6 +513,13 @@ let TenantMemberService = class TenantMemberService {
             cf.set('storefrontHomeLayout', input.storefrontHomeLayout);
         if (input.couponFloorGroups !== undefined)
             cf.set('couponFloorGroups', input.couponFloorGroups);
+        // 平台店铺名片（批量维护）：null 表示清除该属性
+        if (input.rating !== undefined)
+            cf.set('rating', (_a = input.rating) !== null && _a !== void 0 ? _a : null);
+        if (input.businessHours !== undefined)
+            cf.set('businessHours', input.businessHours || null);
+        if (input.minOrderAmount !== undefined)
+            cf.set('minOrderAmount', input.minOrderAmount || null);
         if (input.firstBuyDiscount !== undefined)
             cf.set('firstBuyDiscount', input.firstBuyDiscount);
         if (input.couponCampaign !== undefined)
@@ -527,6 +535,15 @@ let TenantMemberService = class TenantMemberService {
             cf.set('billpayMinValidDays', input.billpayMinValidDays || null);
         if (input.billpayExpireRefundPolicy !== undefined)
             cf.set('billpayExpireRefundPolicy', input.billpayExpireRefundPolicy || null);
+        // 店铺经济信息（平台首页展示）：null 表示清除
+        if (input.deliveryFee !== undefined)
+            cf.set('deliveryFee', (_b = input.deliveryFee) !== null && _b !== void 0 ? _b : null);
+        if (input.freeShippingThreshold !== undefined)
+            cf.set('freeShippingThreshold', (_c = input.freeShippingThreshold) !== null && _c !== void 0 ? _c : null);
+        if (input.serviceRadiusMeters !== undefined)
+            cf.set('serviceRadiusMeters', (_d = input.serviceRadiusMeters) !== null && _d !== void 0 ? _d : null);
+        if (input.monthlySales !== undefined)
+            cf.set('monthlySales', (_e = input.monthlySales) !== null && _e !== void 0 ? _e : null);
         await this.channelService.update(ctx, {
             id: channelId,
             customFields: Object.fromEntries(cf),
@@ -1019,7 +1036,7 @@ let TenantMemberService = class TenantMemberService {
     }
     /** 当前登录者修改自身密码：主动改密必须校验旧密码；仅首登强改密（mustChangePassword=true）允许跳过旧密码校验。更新后清除本租户首登强改密标志 */
     async changeMyPassword(ctx, oldPassword, newPassword) {
-        var _a;
+        var _a, _b;
         if (!newPassword || newPassword.length < 8)
             throw new Error('WEAK_PASSWORD');
         const activeUserId = ctx.activeUserId;
@@ -1050,6 +1067,10 @@ let TenantMemberService = class TenantMemberService {
                 throw new Error('WRONG_OLD_PASSWORD');
         }
         await this.administratorService.update(ctx, { id: adminId, password: newPassword });
+        // 更新后立即用新密码回验，避免“提示成功但实际未写入”导致下次登录失败
+        const persisted = await this.authService.verifyUserPassword(ctx, (_b = admin.user) === null || _b === void 0 ? void 0 : _b.id, newPassword);
+        if (persisted !== true)
+            throw new Error('PASSWORD_UPDATE_FAILED');
         for (const m of members) {
             if (m.mustChangePassword) {
                 m.mustChangePassword = false;

@@ -31,6 +31,29 @@ let DomainShopResolver = class DomainShopResolver {
     async shopChannels(ctx) {
         return this.domainResolverService.listShopChannels(ctx);
     }
+    /** 平台聚合首页的店铺发现：大类/细类/关键词/评分/价格区间筛选 + 分页。公开查询，口径同 shopChannels。 */
+    async shopDiscovery(ctx, group, industry, keyword, sort, page, pageSize, minRating, priceMin, priceMax, lat, lng, onlyServiceable, freeDelivery, maxMinOrder, maxDeliveryMinutes, hasPromo) {
+        return this.domainResolverService.discoverShopChannels(ctx, {
+            group, industry, keyword, sort, page, pageSize, minRating, priceMin, priceMax,
+            lat, lng, onlyServiceable, freeDelivery, maxMinOrder, maxDeliveryMinutes, hasPromo,
+        });
+    }
+    /** 平台首页「今日热销」跨店商品流：按近 30 天销量降序，公开查询。 */
+    async platformHotProducts(ctx, limit) {
+        return this.domainResolverService.listHotProducts(ctx, limit);
+    }
+    /** 店铺详情页「本店热销」：当前渠道自身商品，按近 30 天销量降序。 */
+    async platformShopHotProducts(ctx, limit) {
+        return this.domainResolverService.listShopHotProducts(ctx, limit);
+    }
+    /** 店铺详情页「同城同类好店」：同一行业大类的其他官方店铺（带卡片推荐商品）。 */
+    async similarShops(ctx, limit) {
+        return this.domainResolverService.listSimilarShops(ctx, limit);
+    }
+    /** 平台站内商品搜索：按商品名跨店模糊匹配（仅官方店铺），结果页与店铺结果并列展示。 */
+    async platformSearchProducts(ctx, keyword, group, industry, limit) {
+        return this.domainResolverService.searchProducts(ctx, keyword, { group, industry, limit });
+    }
 };
 exports.DomainShopResolver = DomainShopResolver;
 __decorate([
@@ -59,6 +82,69 @@ __decorate([
     __metadata("design:paramtypes", [core_1.RequestContext]),
     __metadata("design:returntype", Promise)
 ], DomainShopResolver.prototype, "shopChannels", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Public),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('group')),
+    __param(2, (0, graphql_1.Args)('industry')),
+    __param(3, (0, graphql_1.Args)('keyword')),
+    __param(4, (0, graphql_1.Args)('sort')),
+    __param(5, (0, graphql_1.Args)('page')),
+    __param(6, (0, graphql_1.Args)('pageSize')),
+    __param(7, (0, graphql_1.Args)('minRating')),
+    __param(8, (0, graphql_1.Args)('priceMin')),
+    __param(9, (0, graphql_1.Args)('priceMax')),
+    __param(10, (0, graphql_1.Args)('lat')),
+    __param(11, (0, graphql_1.Args)('lng')),
+    __param(12, (0, graphql_1.Args)('onlyServiceable')),
+    __param(13, (0, graphql_1.Args)('freeDelivery')),
+    __param(14, (0, graphql_1.Args)('maxMinOrder')),
+    __param(15, (0, graphql_1.Args)('maxDeliveryMinutes')),
+    __param(16, (0, graphql_1.Args)('hasPromo')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, String, String, String, String, Number, Number, Number, Number, Number, Number, Number, Boolean, Boolean, Number, Number, Boolean]),
+    __metadata("design:returntype", Promise)
+], DomainShopResolver.prototype, "shopDiscovery", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Public),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('limit')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Number]),
+    __metadata("design:returntype", Promise)
+], DomainShopResolver.prototype, "platformHotProducts", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Public),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('limit')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Number]),
+    __metadata("design:returntype", Promise)
+], DomainShopResolver.prototype, "platformShopHotProducts", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Public),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('limit')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Number]),
+    __metadata("design:returntype", Promise)
+], DomainShopResolver.prototype, "similarShops", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Public),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('keyword')),
+    __param(2, (0, graphql_1.Args)('group')),
+    __param(3, (0, graphql_1.Args)('industry')),
+    __param(4, (0, graphql_1.Args)('limit')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, String, String, String, Number]),
+    __metadata("design:returntype", Promise)
+], DomainShopResolver.prototype, "platformSearchProducts", null);
 exports.DomainShopResolver = DomainShopResolver = __decorate([
     (0, graphql_1.Resolver)(),
     __metadata("design:paramtypes", [domain_resolver_service_1.DomainResolverService])

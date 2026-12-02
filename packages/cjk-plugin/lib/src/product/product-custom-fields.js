@@ -23,6 +23,34 @@ exports.productTypeCustomFields = {
                 { value: 'service', label: [{ languageCode: core_1.LanguageCode.zh_Hans, value: '服务商品' }, { languageCode: core_1.LanguageCode.en, value: 'Service' }] },
             ],
         },
+        {
+            // 平台首页店铺卡「推荐商品」人工精选开关（未勾选时按近 30 天销量自动补足）
+            name: 'homeRecommend',
+            type: 'boolean',
+            defaultValue: false,
+            public: true,
+            label: [
+                { languageCode: core_1.LanguageCode.zh_Hans, value: '首页推荐' },
+                { languageCode: core_1.LanguageCode.en, value: 'Home Recommended' },
+            ],
+            description: [
+                { languageCode: core_1.LanguageCode.zh_Hans, value: '勾选后优先展示在平台首页店铺卡的商品推荐位。' },
+            ],
+        },
+        {
+            // 人工精选排序权重：越大越靠前（仅对勾选「首页推荐」的商品生效）
+            name: 'homeRecommendSort',
+            type: 'int',
+            defaultValue: 0,
+            public: true,
+            label: [
+                { languageCode: core_1.LanguageCode.zh_Hans, value: '首页推荐排序' },
+                { languageCode: core_1.LanguageCode.en, value: 'Home Recommend Sort' },
+            ],
+            description: [
+                { languageCode: core_1.LanguageCode.zh_Hans, value: '数值越大越靠前，默认 0。' },
+            ],
+        },
     ],
 };
 //# sourceMappingURL=product-custom-fields.js.map

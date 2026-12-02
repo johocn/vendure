@@ -496,8 +496,10 @@ exports.CjkPlugin = CjkPlugin = CjkPlugin_1 = __decorate([
             migrations_1.MapConfigEncryptionMigration,
             migrations_1.PayConfigEncryptionMigration,
             migrations_1.TenantMemberColumnMigration,
+            migrations_1.CustomerWechatColumnMigration,
             migrations_1.AddTenantMemberRedeemProfiles,
             migrations_1.ChannelCustomColumnMigration,
+            migrations_1.ChannelEconColumnMigration,
             migrations_1.ReservationExpiresAtMigration,
             migrations_1.ReservationTtlColumnMigration,
             migrations_1.PickBatchHandoverColumnMigration,
@@ -1372,6 +1374,11 @@ exports.CjkPlugin = CjkPlugin = CjkPlugin_1 = __decorate([
                     billpayMaxBundleTotal: Int
                     billpayMinValidDays: Int
                     billpayExpireRefundPolicy: String
+                    # 店铺经济信息（平台首页展示）：配送费/免配送门槛/配送半径/月售
+                    deliveryFee: Int
+                    freeShippingThreshold: Int
+                    serviceRadiusMeters: Int
+                    monthlySales: Int
                 }
 
                 input TenantFilterInput {
@@ -2504,6 +2511,17 @@ exports.CjkPlugin = CjkPlugin = CjkPlugin_1 = __decorate([
                     geo: ShopGeo
                     businessStatus: String
                     minPrice: Float
+                    channelId: Int!
+                    monthlySales: Int!
+                    deliveryMinutes: Int
+                    deliveryFee: Int
+                    freeShippingThreshold: Int
+                    promoText: String
+                    promoTags: [String!]!
+                    openNow: Boolean!
+                    serviceRadiusMeters: Int
+                    distanceMeters: Int
+                    serviceable: Boolean
                     topProducts: [PlatformTopProduct!]!
                 }
                 type PlatformTopProduct {
@@ -2536,7 +2554,7 @@ exports.CjkPlugin = CjkPlugin = CjkPlugin_1 = __decorate([
                 }
                 extend type Query {
                     shopChannels: [ShopChannel!]!
-                    shopDiscovery(group: String, industry: String, keyword: String, sort: String, page: Int, pageSize: Int, minRating: Float, priceMin: Float, priceMax: Float): ShopDiscoveryResult!
+                    shopDiscovery(group: String, industry: String, keyword: String, sort: String, page: Int, pageSize: Int, minRating: Float, priceMin: Float, priceMax: Float, lat: Float, lng: Float, onlyServiceable: Boolean, freeDelivery: Boolean, maxMinOrder: Int, maxDeliveryMinutes: Int, hasPromo: Boolean): ShopDiscoveryResult!
                     platformHotProducts(limit: Int): [PlatformHotProduct!]!
                     platformSearchProducts(keyword: String!, group: String, industry: String, limit: Int): [PlatformHotProduct!]!
                     platformShopHotProducts(limit: Int): [PlatformTopProduct!]!

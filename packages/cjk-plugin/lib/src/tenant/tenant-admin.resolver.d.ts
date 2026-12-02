@@ -51,6 +51,9 @@ export declare class TenantAdminResolver {
             storefrontMode?: string;
             storefrontHomeLayout?: string;
             couponFloorGroups?: string;
+            rating?: number | null;
+            businessHours?: string | null;
+            minOrderAmount?: number | null;
             firstBuyDiscount?: number;
             couponCampaign?: string;
             billpayMaxSalePrice?: number;

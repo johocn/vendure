@@ -14,6 +14,8 @@ exports.DomainResolverService = void 0;
 exports.industryGroupOf = industryGroupOf;
 exports.findChannelByDomain = findChannelByDomain;
 exports.resolveChannelByDomain = resolveChannelByDomain;
+exports.haversineMeters = haversineMeters;
+exports.isOpenNow = isOpenNow;
 exports.toShopChannelEntries = toShopChannelEntries;
 const common_1 = require("@nestjs/common");
 const core_1 = require("@vendure/core");
@@ -139,12 +141,22 @@ let DomainResolverService = DomainResolverService_1 = class DomainResolverServic
         const channels = await this.channelService.findAll(emptyCtx);
         return toShopChannelEntries(channels.items, ctx.channelId);
     }
-    /** 平台首页「店铺发现」：按大类/细类/关键词筛选 + 服务端分页。
+    /** 平台首页「店铺发现」：按大类/细类/关键词/经济信息筛选 + 服务端分页。
      *  复用 listShopChannels 的可见性口径（停用渠道不返回、token 仅当前渠道）。
-     *  排序目前只有 recommend / official / name 三档真实可用；
-     *  rating / distance 因数据缺失会回退到 recommend，保证接口形状稳定。 */
+     *  传入 lat/lng 时计算距离与可达性；支持 recommend / name / distance / deliveryTime / rating 排序。 */
     async discoverShopChannels(ctx, filter = {}) {
         const all = await this.listShopChannels(ctx);
+        const lat = typeof filter.lat === 'number' && Number.isFinite(filter.lat) ? filter.lat : null;
+        const lng = typeof filter.lng === 'number' && Number.isFinite(filter.lng) ? filter.lng : null;
+        if (lat != null && lng != null) {
+            for (const entry of all) {
+                if (!entry.geo)
+                    continue;
+                const d = Math.round(haversineMeters(lat, lng, entry.geo.lat, entry.geo.lng));
+                entry.distanceMeters = d;
+                entry.serviceable = entry.serviceRadiusMeters == null ? true : d <= entry.serviceRadiusMeters;
+            }
+        }
         const group = (filter.group || 'all').toLowerCase();
         const industry = (filter.industry || '').toLowerCase();
         const keyword = (filter.keyword || '').trim().toLowerCase();
@@ -152,7 +164,7 @@ let DomainResolverService = DomainResolverService_1 = class DomainResolverServic
         const priceMin = typeof filter.priceMin === 'number' ? filter.priceMin : null;
         const priceMax = typeof filter.priceMax === 'number' ? filter.priceMax : null;
         let items = all.filter(entry => {
-            var _a, _b, _c;
+            var _a, _b, _c, _d;
             if (group !== 'all' && entry.industryGroup !== group)
                 return false;
             if (industry && (entry.industryType || '').toLowerCase() !== industry)
@@ -180,14 +192,40 @@ let DomainResolverService = DomainResolverService_1 = class DomainResolverServic
             if (priceMax != null && !(typeof entry.minPrice === 'number' && entry.minPrice <= priceMax)) {
                 return false;
             }
+            if (filter.onlyServiceable && entry.serviceable === false)
+                return false;
+            if (filter.freeDelivery) {
+                const free = entry.deliveryFee === 0 || ((_d = entry.freeShippingThreshold) !== null && _d !== void 0 ? _d : 0) > 0;
+                if (!free)
+                    return false;
+            }
+            if (filter.maxMinOrder != null) {
+                if (!(typeof entry.minPrice === 'number' && entry.minPrice * 100 <= filter.maxMinOrder))
+                    return false;
+            }
+            if (filter.maxDeliveryMinutes != null) {
+                if (!(typeof entry.deliveryMinutes === 'number' && entry.deliveryMinutes <= filter.maxDeliveryMinutes))
+                    return false;
+            }
+            if (filter.hasPromo && entry.promoTags.length === 0)
+                return false;
             return true;
         });
         const sort = (filter.sort || 'recommend').toLowerCase();
         if (sort === 'name') {
             items = [...items].sort((a, b) => (a.name || a.code).localeCompare(b.name || b.code));
         }
+        else if (sort === 'distance' && lat != null) {
+            items = [...items].sort((a, b) => { var _a, _b; return ((_a = a.distanceMeters) !== null && _a !== void 0 ? _a : Infinity) - ((_b = b.distanceMeters) !== null && _b !== void 0 ? _b : Infinity); });
+        }
+        else if (sort === 'deliveryTime') {
+            items = [...items].sort((a, b) => { var _a, _b; return ((_a = a.deliveryMinutes) !== null && _a !== void 0 ? _a : Infinity) - ((_b = b.deliveryMinutes) !== null && _b !== void 0 ? _b : Infinity); });
+        }
+        else if (sort === 'rating') {
+            items = [...items].sort((a, b) => { var _a, _b; return ((_a = b.rating) !== null && _a !== void 0 ? _a : -1) - ((_b = a.rating) !== null && _b !== void 0 ? _b : -1); });
+        }
         else {
-            // recommend / official / rating / distance：官方优先，其余保持 code 升序（listShopChannels 已排序）
+            // recommend / official：官方优先，其余保持 code 升序（listShopChannels 已排序）
             items = [...items].sort((a, b) => {
                 if (a.isOfficial !== b.isOfficial)
                     return a.isOfficial ? -1 : 1;
@@ -577,6 +615,49 @@ exports.DomainResolverService = DomainResolverService = DomainResolverService_1 
     __metadata("design:paramtypes", [core_1.ChannelService,
         core_1.TransactionalConnection])
 ], DomainResolverService);
+/** 两点球面距离（米），Haversine */
+function haversineMeters(lat1, lng1, lat2, lng2) {
+    const R = 6371000;
+    const rad = (v) => (v * Math.PI) / 180;
+    const dLat = rad(lat2 - lat1);
+    const dLng = rad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2
+        + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+}
+/** 按 Asia/Shanghai 判断营业时间；支持跨天（22:00-02:00）；未配置/格式不识别视为营业 */
+function isOpenNow(hours, now = new Date()) {
+    var _a, _b, _c, _d;
+    if (!hours)
+        return true;
+    const m = /^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/.exec(hours.trim());
+    if (!m)
+        return true;
+    const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(now);
+    const hh = Number((_b = (_a = parts.find(p => p.type === 'hour')) === null || _a === void 0 ? void 0 : _a.value) !== null && _b !== void 0 ? _b : 0);
+    const mm = Number((_d = (_c = parts.find(p => p.type === 'minute')) === null || _c === void 0 ? void 0 : _c.value) !== null && _d !== void 0 ? _d : 0);
+    const cur = hh * 60 + mm;
+    const start = Number(m[1]) * 60 + Number(m[2]);
+    const end = Number(m[3]) * 60 + Number(m[4]);
+    return start <= end ? cur >= start && cur <= end : cur >= start || cur <= end;
+}
+function buildPromoTags(cf) {
+    const tags = [];
+    if (typeof cf.waimaiPromoText === 'string' && cf.waimaiPromoText.trim()) {
+        tags.push(cf.waimaiPromoText.trim());
+    }
+    if (cf.deliveryFee === 0)
+        tags.push('免配送费');
+    if (typeof cf.freeShippingThreshold === 'number' && cf.freeShippingThreshold > 0) {
+        tags.push(`满${Math.floor(cf.freeShippingThreshold / 100)}元免配送`);
+    }
+    if (typeof cf.firstBuyDiscount === 'number' && cf.firstBuyDiscount > 0) {
+        tags.push('新客立减');
+    }
+    return Array.from(new Set(tags)).slice(0, 3);
+}
 /**
  * Channel -> 公开店铺条目的纯函数映射（便于单测）。
  *
@@ -587,7 +668,7 @@ function toShopChannelEntries(channels, currentChannelId) {
     return channels
         .filter(channel => { var _a; return ((_a = channel.customFields) === null || _a === void 0 ? void 0 : _a.enabled) !== false; })
         .map(channel => {
-        var _a, _b, _c, _d;
+        var _a, _b, _c, _d, _e, _f, _g, _h;
         const cf = channel.customFields || {};
         const isDefault = channel.code === DEFAULT_CHANNEL_CODE;
         const industryType = (_a = cf.industryType) !== null && _a !== void 0 ? _a : null;
@@ -615,6 +696,17 @@ function toShopChannelEntries(channels, currentChannelId) {
                 : typeof cf.minPrice === 'number'
                     ? cf.minPrice
                     : null,
+            channelId: Number(channel.id),
+            monthlySales: Number((_f = (_e = cf.monthlySales) !== null && _e !== void 0 ? _e : cf.waimaiMonthlySales) !== null && _f !== void 0 ? _f : 0),
+            deliveryMinutes: typeof cf.deliveryMinutes === 'number' ? cf.deliveryMinutes : null,
+            deliveryFee: typeof cf.deliveryFee === 'number' ? cf.deliveryFee : null,
+            freeShippingThreshold: typeof cf.freeShippingThreshold === 'number' ? cf.freeShippingThreshold : null,
+            promoText: typeof cf.waimaiPromoText === 'string' && cf.waimaiPromoText ? cf.waimaiPromoText : null,
+            promoTags: buildPromoTags(cf),
+            openNow: isOpenNow((_h = (_g = cf.waimaiBusinessHours) !== null && _g !== void 0 ? _g : cf.businessHours) !== null && _h !== void 0 ? _h : null),
+            serviceRadiusMeters: typeof cf.serviceRadiusMeters === 'number' ? cf.serviceRadiusMeters : null,
+            distanceMeters: null,
+            serviceable: null,
             // 推荐商品由 discoverShopChannels 分页后批量补齐，其余场景保持空数组
             topProducts: [],
         };

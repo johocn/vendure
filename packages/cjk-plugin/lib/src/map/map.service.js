@@ -75,6 +75,23 @@ let MapService = class MapService {
         return this.registry.get(config.provider);
     }
     /**
+     * 请求来源（Referer）：腾讯等厂商按域名白名单校验服务端调用。
+     * 优先取来源页，其次按请求 Host 拼出站点地址。
+     */
+    refererOf(ctx) {
+        var _a;
+        const req = ctx.req;
+        const headers = (_a = req === null || req === void 0 ? void 0 : req.headers) !== null && _a !== void 0 ? _a : {};
+        const origin = headers.origin || headers.referer;
+        if (typeof origin === 'string' && origin)
+            return origin;
+        const host = headers.host;
+        if (typeof host !== 'string' || !host)
+            return undefined;
+        const proto = String(headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+        return `${proto}://${host}`;
+    }
+    /**
      * 掩码 apiKey，用于 channelMapConfig 查询（展示用）
      */
     maskApiKey(key) {
@@ -88,7 +105,7 @@ let MapService = class MapService {
             throw new Error((0, i18n_messages_1.translateError)(ctx, 'MAP_CONFIG_NOT_CONFIGURED'));
         }
         const provider = this.getProvider(config);
-        return this.callProvider(ctx, () => provider.fetchDistricts(parentAdcode, config.apiKey));
+        return this.callProvider(ctx, () => provider.fetchDistricts(parentAdcode, config.apiKey, this.refererOf(ctx)));
     }
     async reverseGeocode(ctx, lat, lng) {
         const config = await this.getConfigForChannel(ctx);
@@ -96,7 +113,7 @@ let MapService = class MapService {
             throw new Error((0, i18n_messages_1.translateError)(ctx, 'MAP_CONFIG_NOT_CONFIGURED'));
         }
         const provider = this.getProvider(config);
-        return this.callProvider(ctx, () => provider.reverseGeocode(lat, lng, config.apiKey));
+        return this.callProvider(ctx, () => provider.reverseGeocode(lat, lng, config.apiKey, this.refererOf(ctx)));
     }
     /**
      * 正向地理编码：地址文本 → 坐标。
@@ -108,7 +125,7 @@ let MapService = class MapService {
             throw new Error((0, i18n_messages_1.translateError)(ctx, 'MAP_CONFIG_NOT_CONFIGURED'));
         }
         const provider = this.getProvider(config);
-        return this.callProvider(ctx, () => provider.geocode(input, config.apiKey, timeoutMs));
+        return this.callProvider(ctx, () => provider.geocode(input, config.apiKey, timeoutMs, this.refererOf(ctx)));
     }
     async getSdkConfig(ctx) {
         const config = await this.getConfigForChannel(ctx);

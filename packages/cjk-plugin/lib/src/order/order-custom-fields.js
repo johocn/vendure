@@ -117,6 +117,28 @@ exports.orderCustomFields = {
             ],
         },
         {
+            // 服务类商品预约到店日期（date-only，避免时区漂移，如 2026-11-30）
+            name: 'appointmentDate',
+            type: 'string',
+            nullable: true,
+            public: true,
+            label: [
+                { languageCode: core_1.LanguageCode.zh_Hans, value: '预约到店日期' },
+                { languageCode: core_1.LanguageCode.en, value: 'Appointment date' },
+            ],
+        },
+        {
+            // 服务类商品预约到店时间（HH:mm）
+            name: 'appointmentTime',
+            type: 'string',
+            nullable: true,
+            public: true,
+            label: [
+                { languageCode: core_1.LanguageCode.zh_Hans, value: '预约到店时间' },
+                { languageCode: core_1.LanguageCode.en, value: 'Appointment time' },
+            ],
+        },
+        {
             name: 'redeemCodeCipher',
             type: 'text',
             nullable: true,

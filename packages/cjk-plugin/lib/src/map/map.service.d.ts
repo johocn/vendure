@@ -18,6 +18,11 @@ export declare class MapService {
     private callProvider;
     private getProvider;
     /**
+     * 请求来源（Referer）：腾讯等厂商按域名白名单校验服务端调用。
+     * 优先取来源页，其次按请求 Host 拼出站点地址。
+     */
+    private refererOf;
+    /**
      * 掩码 apiKey，用于 channelMapConfig 查询（展示用）
      */
     maskApiKey(key: string): string;
