@@ -1150,6 +1150,9 @@ export class TenantMemberService {
             if (ok !== true) throw new Error('WRONG_OLD_PASSWORD');
         }
         await this.administratorService.update(ctx, { id: adminId as any, password: newPassword } as any);
+        // 更新后立即用新密码回验，避免“提示成功但实际未写入”导致下次登录失败
+        const persisted = await this.authService.verifyUserPassword(ctx, (admin as any).user?.id, newPassword);
+        if (persisted !== true) throw new Error('PASSWORD_UPDATE_FAILED');
         for (const m of members) {
             if (m.mustChangePassword) {
                 m.mustChangePassword = false;
