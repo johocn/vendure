@@ -37,7 +37,7 @@ const seed_steps_1 = require("./seed-steps");
  * 通过 CjkPlugin.options.seedDefaultData = false 可禁用。
  */
 let DefaultDataService = class DefaultDataService {
-    constructor(connection, requestContextService, shippingMethodService, paymentMethodService, shippingTemplateService, shippingProfileService, paymentProfileService, paymentTemplateService) {
+    constructor(connection, requestContextService, shippingMethodService, paymentMethodService, shippingTemplateService, shippingProfileService, paymentProfileService, paymentTemplateService, roleService) {
         this.connection = connection;
         this.requestContextService = requestContextService;
         this.shippingMethodService = shippingMethodService;
@@ -46,6 +46,7 @@ let DefaultDataService = class DefaultDataService {
         this.shippingProfileService = shippingProfileService;
         this.paymentProfileService = paymentProfileService;
         this.paymentTemplateService = paymentTemplateService;
+        this.roleService = roleService;
     }
     /**
      * 幂等创建默认数据。
@@ -86,6 +87,8 @@ let DefaultDataService = class DefaultDataService {
             { name: '官方自营租户 1-20', run: c => this.seedOfficialTenants(c) },
             // 为官方内置角色补齐 Authenticated 权限（幂等）
             { name: '官方角色 Authenticated 权限', run: c => this.ensureOfficialRolesAuthenticated(c) },
+            // 存量渠道补齐 __customer_role__ 绑定（幂等）
+            { name: '渠道客户角色绑定', run: c => this.ensureCustomerRoleOnAllChannels(c) },
             // 按角色模板补齐存量角色权限（模板新增权限时同步到存量角色，幂等、只增不减）
             { name: '存量角色权限同步', run: c => this.syncRolePermissionsFromTemplates(c) },
             // 修复历史破损官方管理员（补齐 user+authentication_method 使可登录；幂等）
@@ -551,6 +554,36 @@ let DefaultDataService = class DefaultDataService {
         }
     }
     /**
+     * 为所有存量渠道补齐 __customer_role__ 绑定（幂等）。
+     *
+     * 背景：Vendure 的 Authenticated 权限按「激活渠道」的用户角色判定。客户角色未绑定到某渠道时，
+     * 该渠道登录的会员不会有 Authenticated 权限，C 端 me/confirmOrderReceipt/createAfterSalesRequest
+     * 等 @Allow(Permission.Authenticated) 接口全部返回 FORBIDDEN。
+     * 租户创建链路已绑定该角色，但历史官方渠道（official-01~20）缺少绑定，需启动时修复。
+     */
+    async ensureCustomerRoleOnAllChannels(ctx) {
+        const { Channel, Role } = await this.ensureCoreEntities(['Channel', 'Role']);
+        const roleRepo = this.connection.getRepository(ctx, Role);
+        const customerRole = await roleRepo.findOne({
+            where: { code: '__customer_role__' },
+            relations: ['channels'],
+        });
+        if (!customerRole)
+            return;
+        const bound = new Set((customerRole.channels || []).map((c) => String(c.id)));
+        const channels = await this.connection.getRepository(ctx, Channel).find({});
+        let fixed = 0;
+        for (const channel of channels) {
+            if (bound.has(String(channel.id)))
+                continue;
+            await this.roleService.assignRoleToChannel(ctx, customerRole.id, channel.id);
+            fixed++;
+        }
+        if (fixed) {
+            core_1.Logger.info(`已为 ${fixed} 个渠道补齐客户角色绑定`, constants_1.loggerCtx);
+        }
+    }
+    /**
      * 按角色模板补齐存量角色权限：模板新增权限（如租户网点管理所需的 CreateStockLocation 等）时，
      * 已存在的租户角色自动同步。幂等且只增不减（不删除角色现有权限），避免覆盖租户定制。
      * 匹配范围：official-tenant-admin-N（官方 seed 角色）与 tN-tenant-admin / tN-sales / tN-stock（租户角色）。
@@ -618,7 +651,8 @@ exports.DefaultDataService = DefaultDataService = __decorate([
         shipping_template_service_1.ShippingTemplateService,
         shipping_profile_service_1.ShippingProfileService,
         payment_profile_service_1.PaymentProfileService,
-        payment_template_service_1.PaymentTemplateService])
+        payment_template_service_1.PaymentTemplateService,
+        core_1.RoleService])
 ], DefaultDataService);
 exports.DEFAULT_STORE = {
     name: '自由大路店',

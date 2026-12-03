@@ -554,7 +554,7 @@ exports.devConfig = {
             afterSalesWindowHours: 24,
             afterSalesAutoApproveHours: 48,
             afterSalesRefundAutoRetry: 1,
-            allowedOrderStates: ['PaymentSettled', 'Delivered'],
+            allowedOrderStates: ['PaymentSettled', 'Delivered', 'Completed'],
             requireOrderCustomField: { field: 'deliveryStatus', value: 'delivered' },
         }),
         member_level_plugin_1.MemberLevelPlugin.init(),

@@ -1,4 +1,4 @@
-import { PaymentMethodService, RequestContextService, ShippingMethodService, TransactionalConnection } from '@vendure/core';
+import { PaymentMethodService, RequestContextService, RoleService, ShippingMethodService, TransactionalConnection } from '@vendure/core';
 import { PaymentProfileService } from '../payment/payment-profile.service';
 import { ShippingProfileService } from '../shipping/shipping-profile.service';
 import { ShippingTemplateService } from '../shipping/shipping-template.service';
@@ -26,7 +26,8 @@ export declare class DefaultDataService {
     private shippingProfileService;
     private paymentProfileService;
     private paymentTemplateService;
-    constructor(connection: TransactionalConnection, requestContextService: RequestContextService, shippingMethodService: ShippingMethodService, paymentMethodService: PaymentMethodService, shippingTemplateService: ShippingTemplateService, shippingProfileService: ShippingProfileService, paymentProfileService: PaymentProfileService, paymentTemplateService: PaymentTemplateService);
+    private roleService;
+    constructor(connection: TransactionalConnection, requestContextService: RequestContextService, shippingMethodService: ShippingMethodService, paymentMethodService: PaymentMethodService, shippingTemplateService: ShippingTemplateService, shippingProfileService: ShippingProfileService, paymentProfileService: PaymentProfileService, paymentTemplateService: PaymentTemplateService, roleService: RoleService);
     /**
      * 幂等创建默认数据。
      *
@@ -94,6 +95,15 @@ export declare class DefaultDataService {
     private repairOfficialAdminAccounts;
     /** 为已存在的官方内置角色补齐 Authenticated 权限（历史种子直存 Role 遗漏该权限），否则过期账号登录被拒。幂等。 */
     private ensureOfficialRolesAuthenticated;
+    /**
+     * 为所有存量渠道补齐 __customer_role__ 绑定（幂等）。
+     *
+     * 背景：Vendure 的 Authenticated 权限按「激活渠道」的用户角色判定。客户角色未绑定到某渠道时，
+     * 该渠道登录的会员不会有 Authenticated 权限，C 端 me/confirmOrderReceipt/createAfterSalesRequest
+     * 等 @Allow(Permission.Authenticated) 接口全部返回 FORBIDDEN。
+     * 租户创建链路已绑定该角色，但历史官方渠道（official-01~20）缺少绑定，需启动时修复。
+     */
+    private ensureCustomerRoleOnAllChannels;
     /**
      * 按角色模板补齐存量角色权限：模板新增权限（如租户网点管理所需的 CreateStockLocation 等）时，
      * 已存在的租户角色自动同步。幂等且只增不减（不删除角色现有权限），避免覆盖租户定制。

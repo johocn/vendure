@@ -712,7 +712,8 @@ export const devConfig: VendureConfig = {
             afterSalesWindowHours: 24,         // 外卖售后窗口：送达后 24h
             afterSalesAutoApproveHours: 48,    // Pending 48h 未审自动同意并退款
             afterSalesRefundAutoRetry: 1,      // 退款失败自动重试 1 次
-            allowedOrderStates: ['PaymentSettled', 'Delivered'], // 外卖单全程 PaymentSettled，确认收货后 Delivered
+            // 外卖单全程 PaymentSettled；普通零售确认收货后为 Completed，必须放行否则确认收货后无法申请售后
+            allowedOrderStates: ['PaymentSettled', 'Delivered', 'Completed'],
             // 送达门槛（外卖/骑手场景）：仅当订单有配送档案（deliveryStatus 有值）时要求已送达才可售后，
             // 防骑手单未送达双退款；普通快递/自提单无配送档案自动放行，走 maxDays+15 天窗口
             requireOrderCustomField: { field: 'deliveryStatus', value: 'delivered' },

@@ -7,6 +7,7 @@ import {
     Permission,
     RequestContext,
     RequestContextService,
+    RoleService,
     ShippingMethodService,
     TransactionalConnection,
 } from '@vendure/core';
@@ -51,6 +52,7 @@ export class DefaultDataService {
         private shippingProfileService: ShippingProfileService,
         private paymentProfileService: PaymentProfileService,
         private paymentTemplateService: PaymentTemplateService,
+        private roleService: RoleService,
     ) {}
 
     /**
@@ -90,6 +92,8 @@ export class DefaultDataService {
             { name: '官方自营租户 1-20', run: c => this.seedOfficialTenants(c) },
             // 为官方内置角色补齐 Authenticated 权限（幂等）
             { name: '官方角色 Authenticated 权限', run: c => this.ensureOfficialRolesAuthenticated(c) },
+            // 存量渠道补齐 __customer_role__ 绑定（幂等）
+            { name: '渠道客户角色绑定', run: c => this.ensureCustomerRoleOnAllChannels(c) },
             // 按角色模板补齐存量角色权限（模板新增权限时同步到存量角色，幂等、只增不减）
             { name: '存量角色权限同步', run: c => this.syncRolePermissionsFromTemplates(c) },
             // 修复历史破损官方管理员（补齐 user+authentication_method 使可登录；幂等）
@@ -588,6 +592,35 @@ export class DefaultDataService {
         }
         if (fixed) {
             Logger.info(`已为 ${fixed} 个官方角色补齐 Authenticated 权限`, loggerCtx);
+        }
+    }
+
+    /**
+     * 为所有存量渠道补齐 __customer_role__ 绑定（幂等）。
+     *
+     * 背景：Vendure 的 Authenticated 权限按「激活渠道」的用户角色判定。客户角色未绑定到某渠道时，
+     * 该渠道登录的会员不会有 Authenticated 权限，C 端 me/confirmOrderReceipt/createAfterSalesRequest
+     * 等 @Allow(Permission.Authenticated) 接口全部返回 FORBIDDEN。
+     * 租户创建链路已绑定该角色，但历史官方渠道（official-01~20）缺少绑定，需启动时修复。
+     */
+    private async ensureCustomerRoleOnAllChannels(ctx: RequestContext): Promise<void> {
+        const { Channel, Role } = await this.ensureCoreEntities(['Channel', 'Role']);
+        const roleRepo = this.connection.getRepository(ctx, Role);
+        const customerRole = await roleRepo.findOne({
+            where: { code: '__customer_role__' } as any,
+            relations: ['channels'],
+        });
+        if (!customerRole) return;
+        const bound = new Set((customerRole.channels || []).map((c: any) => String(c.id)));
+        const channels: any[] = await this.connection.getRepository(ctx, Channel).find({} as any);
+        let fixed = 0;
+        for (const channel of channels) {
+            if (bound.has(String(channel.id))) continue;
+            await this.roleService.assignRoleToChannel(ctx, customerRole.id, channel.id as any);
+            fixed++;
+        }
+        if (fixed) {
+            Logger.info(`已为 ${fixed} 个渠道补齐客户角色绑定`, loggerCtx);
         }
     }
 
