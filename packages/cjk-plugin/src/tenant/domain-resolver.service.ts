@@ -95,7 +95,7 @@ export interface ShopChannelEntry {
     distanceMeters: number | null;
     /** 是否在配送范围内（未传定位或半径未配置为 null） */
     serviceable: boolean | null;
-    /** 平台首页店铺卡推荐商品（最多 3 个；无商品 → 空数组） */
+    /** 平台首页店铺卡推荐商品（最多 10 个；无商品 → 空数组） */
     topProducts: ShopTopProduct[];
 }
 
@@ -369,6 +369,9 @@ export class DomainResolverService {
 
     private static readonly TOP_PRODUCTS_TTL_MS = 60_000;
 
+    /** 店铺卡片推荐商品上限：热销前 10（与 C 端横向滑动展示口径一致） */
+    private static readonly SHOP_TOP_PRODUCTS_LIMIT = 10;
+
     /** 按店铺补齐推荐商品（人工精选优先 → 近 30 天销量 → 上架顺序），失败不影响店铺发现主流程 */
     private async attachTopProducts(ctx: RequestContext, items: ShopChannelEntry[]): Promise<void> {
         if (!items.length) return;
@@ -387,7 +390,7 @@ export class DomainResolverService {
                 const rows = await this.loadTopProducts(languageCode, missing);
                 for (const row of rows) {
                     const list = cached.byCode.get(row.channelCode);
-                    if (!list || list.length >= 3) continue;
+                    if (!list || list.length >= DomainResolverService.SHOP_TOP_PRODUCTS_LIMIT) continue;
                     list.push({
                         id: row.id,
                         name: row.name,
@@ -695,7 +698,7 @@ export class DomainResolverService {
         return items;
     }
 
-    /** 一条 SQL 取多个渠道的推荐商品候选（每店最多取 3 条在内存里截断） */
+    /** 一条 SQL 取多个渠道的推荐商品候选（每店最多取 10 条在内存里截断） */
     private async loadTopProducts(
         languageCode: string,
         channelCodes: string[],
