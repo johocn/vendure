@@ -3,6 +3,7 @@ import { Allow, Ctx, ID, Permission, RequestContext } from '@vendure/core';
 import { R2MarkService } from './r2-mark.service';
 import { HallService } from './hall.service';
 import { RiderTaskService } from './rider-task.service';
+import { OrderFulfillmentService } from './order-fulfillment.service';
 
 @Resolver()
 export class RiderTaskShopResolver {
@@ -10,7 +11,15 @@ export class RiderTaskShopResolver {
         private riderTaskService: RiderTaskService,
         private r2Mark: R2MarkService,
         private hall: HallService,
+        private fulfillment: OrderFulfillmentService,
     ) {}
+
+    /** 统一履约状态投影（P0）：状态机 + 时间线 + ETA + 骑手 + 行动标记，仅下单人本人可查 */
+    @Query()
+    @Allow(Permission.Authenticated)
+    async orderFulfillment(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
+        return this.fulfillment.snapshot(ctx, orderId);
+    }
 
     /** 需登录骑手：service 内部 assertApprovedRider，未登录/未批准/信用分不足抛 ForbiddenError。 */
     @Query()

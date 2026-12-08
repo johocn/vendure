@@ -110,6 +110,8 @@ import { FeishuClient } from './feishu/feishu.client';
 import { FeishuCommandService } from './feishu/feishu.command.service';
 import { FeishuConfigService } from './feishu/feishu.config';
 import { FeishuController } from './feishu/feishu.controller';
+import { OrderFulfillmentController } from './order-fulfillment.controller';
+import { OrderFulfillmentService } from './order-fulfillment.service';
 import { FeishuDigestService } from './feishu/feishu.digest.service';
 import { FeishuEventService } from './feishu/feishu.event.service';
 import { FeishuNotifyService } from './feishu/feishu-notify.service';
@@ -321,6 +323,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
         HallService,
         HallGrabService,
         RiderTaskService,
+        OrderFulfillmentService,
         RiderCreditService,
         RiderWalletService,
         RiderLedgerService,
@@ -354,7 +357,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
         FeishuRiderGrabService,
         FeishuDigestService,
     ],
-    controllers: [FeishuController],
+    controllers: [FeishuController, OrderFulfillmentController],
     adminApiExtensions: {
         schema: () => {
             const { gql } = require('graphql-tag');
@@ -3387,6 +3390,43 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     lng: Float!
                 }
 
+                """统一履约状态投影（P0）：状态机 + 时间线 + ETA + 骑手 + 行动标记"""
+                type OrderFulfillment {
+                    """机器可读状态：pending_payment/pending_rider/rider_assigned/delivering/delivered 等"""
+                    statusKey: String!
+                    statusText: String!
+                    timeline: [OrderFulfillmentStep!]!
+                    promisedAt: DateTime
+                    eta: OrderFulfillmentEta!
+                    rider: CampusOrderRider
+                    deliveredAt: DateTime
+                    flags: OrderFulfillmentFlags!
+                    updatedAt: DateTime!
+                }
+
+                type OrderFulfillmentStep {
+                    key: String!
+                    label: String!
+                    done: Boolean!
+                    active: Boolean!
+                    at: DateTime
+                }
+
+                type OrderFulfillmentEta {
+                    minutes: Int!
+                    at: DateTime
+                    overdueMinutes: Int!
+                    """rider=骑手实时估算 / promised=承诺时间 / delivered=已送达 / none=无数据"""
+                    source: String!
+                }
+
+                type OrderFulfillmentFlags {
+                    canTrack: Boolean!
+                    canUrge: Boolean!
+                    isDelayed: Boolean!
+                    isTerminal: Boolean!
+                }
+
                 """配送目标楼栋（有坐标才返回）"""
                 type CampusRiderDestination {
                     name: String!
@@ -3640,6 +3680,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     """菜品每日限量/每人限购（§68）：当前渠道有限量配置商品的当日额度"""
                     campusProductDailyStock: [CampusProductDailyStock!]!
                     campusOrderRider(orderId: ID!): CampusOrderRider
+                    """统一履约状态投影（P0）：仅下单人本人可查，SSE 与 GraphQL 同口径"""
+                    orderFulfillment(orderId: ID!): OrderFulfillment!
                     """骑手侧顾客联系方式（号码保护）：仅本单骑手可查"""
                     campusRiderCustomerContact(orderId: ID!): CampusPrivacyContact!
                     """骑手交接码（R1/R2 第二段起送必填）：仅本单骑手、已抢单/配送中可读"""
