@@ -18,11 +18,17 @@ const core_1 = require("@vendure/core");
 const r2_mark_service_1 = require("./r2-mark.service");
 const hall_service_1 = require("./hall.service");
 const rider_task_service_1 = require("./rider-task.service");
+const order_fulfillment_service_1 = require("./order-fulfillment.service");
 let RiderTaskShopResolver = class RiderTaskShopResolver {
-    constructor(riderTaskService, r2Mark, hall) {
+    constructor(riderTaskService, r2Mark, hall, fulfillment) {
         this.riderTaskService = riderTaskService;
         this.r2Mark = r2Mark;
         this.hall = hall;
+        this.fulfillment = fulfillment;
+    }
+    /** 统一履约状态投影（P0）：状态机 + 时间线 + ETA + 骑手 + 行动标记，仅下单人本人可查 */
+    async orderFulfillment(ctx, orderId) {
+        return this.fulfillment.snapshot(ctx, orderId);
     }
     /** 需登录骑手：service 内部 assertApprovedRider，未登录/未批准/信用分不足抛 ForbiddenError。 */
     async campusMyTasks(ctx, status) {
@@ -76,6 +82,15 @@ let RiderTaskShopResolver = class RiderTaskShopResolver {
     }
 };
 exports.RiderTaskShopResolver = RiderTaskShopResolver;
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('orderId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:returntype", Promise)
+], RiderTaskShopResolver.prototype, "orderFulfillment", null);
 __decorate([
     (0, graphql_1.Query)(),
     (0, core_1.Allow)(core_1.Permission.Authenticated),
@@ -208,6 +223,7 @@ exports.RiderTaskShopResolver = RiderTaskShopResolver = __decorate([
     (0, graphql_1.Resolver)(),
     __metadata("design:paramtypes", [rider_task_service_1.RiderTaskService,
         r2_mark_service_1.R2MarkService,
-        hall_service_1.HallService])
+        hall_service_1.HallService,
+        order_fulfillment_service_1.OrderFulfillmentService])
 ], RiderTaskShopResolver);
 //# sourceMappingURL=rider-task-shop.resolver.js.map

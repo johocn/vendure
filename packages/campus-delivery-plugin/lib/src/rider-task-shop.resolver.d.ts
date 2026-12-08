@@ -2,11 +2,15 @@ import { ID, RequestContext } from '@vendure/core';
 import { R2MarkService } from './r2-mark.service';
 import { HallService } from './hall.service';
 import { RiderTaskService } from './rider-task.service';
+import { OrderFulfillmentService } from './order-fulfillment.service';
 export declare class RiderTaskShopResolver {
     private riderTaskService;
     private r2Mark;
     private hall;
-    constructor(riderTaskService: RiderTaskService, r2Mark: R2MarkService, hall: HallService);
+    private fulfillment;
+    constructor(riderTaskService: RiderTaskService, r2Mark: R2MarkService, hall: HallService, fulfillment: OrderFulfillmentService);
+    /** 统一履约状态投影（P0）：状态机 + 时间线 + ETA + 骑手 + 行动标记，仅下单人本人可查 */
+    orderFulfillment(ctx: RequestContext, orderId: ID): Promise<import("./order-fulfillment.service").OrderFulfillmentSnapshot>;
     /** 需登录骑手：service 内部 assertApprovedRider，未登录/未批准/信用分不足抛 ForbiddenError。 */
     campusMyTasks(ctx: RequestContext, status?: string): Promise<import("@vendure/core").Order[]>;
     /** 骑手侧顾客联系方式（号码保护）：仅本单骑手可查，返回 display/callable 而非真实号 */
