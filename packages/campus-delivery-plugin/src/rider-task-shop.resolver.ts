@@ -4,6 +4,7 @@ import { R2MarkService } from './r2-mark.service';
 import { HallGrabService } from './hall-grab.service';
 import { HallService } from './hall.service';
 import { RiderTaskService } from './rider-task.service';
+import { OrderFulfillmentService } from './order-fulfillment.service';
 import { RelayReservationService } from './relay-reservation.service';
 
 @Resolver()
@@ -14,7 +15,15 @@ export class RiderTaskShopResolver {
         private hall: HallService,
         private hallGrab: HallGrabService,
         private relay: RelayReservationService,
+        private fulfillment: OrderFulfillmentService,
     ) {}
+
+    /** 统一履约状态投影（P0）：状态机 + 时间线 + ETA + 骑手 + 行动标记，仅下单人本人可查 */
+    @Query()
+    @Allow(Permission.Authenticated)
+    async orderFulfillment(@Ctx() ctx: RequestContext, @Args('orderId') orderId: ID) {
+        return this.fulfillment.snapshot(ctx, orderId);
+    }
 
     /** 接力预约看板（P0）：第一段 ETA 进入 15 分钟窗口的 R1/R2 单 + 本人已预约单 */
     @Query()
