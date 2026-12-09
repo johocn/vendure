@@ -115,6 +115,8 @@ const feishu_client_1 = require("./feishu/feishu.client");
 const feishu_command_service_1 = require("./feishu/feishu.command.service");
 const feishu_config_1 = require("./feishu/feishu.config");
 const feishu_controller_1 = require("./feishu/feishu.controller");
+const order_fulfillment_controller_1 = require("./order-fulfillment.controller");
+const order_fulfillment_service_1 = require("./order-fulfillment.service");
 const feishu_digest_service_1 = require("./feishu/feishu.digest.service");
 const feishu_event_service_1 = require("./feishu/feishu.event.service");
 const feishu_notify_service_1 = require("./feishu/feishu-notify.service");
@@ -553,6 +555,7 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
             hall_grab_service_1.HallGrabService,
             relay_reservation_service_1.RelayReservationService,
             rider_task_service_1.RiderTaskService,
+            order_fulfillment_service_1.OrderFulfillmentService,
             rider_credit_service_1.RiderCreditService,
             rider_wallet_service_1.RiderWalletService,
             rider_ledger_service_1.RiderLedgerService,
@@ -588,7 +591,7 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
             feishu_rider_grab_service_1.FeishuRiderGrabService,
             feishu_digest_service_1.FeishuDigestService,
         ],
-        controllers: [feishu_controller_1.FeishuController],
+        controllers: [feishu_controller_1.FeishuController, order_fulfillment_controller_1.OrderFulfillmentController],
         adminApiExtensions: {
             schema: () => {
                 const { gql } = require('graphql-tag');
@@ -3828,6 +3831,43 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     lng: Float!
                 }
 
+                """统一履约状态投影（P0）：状态机 + 时间线 + ETA + 骑手 + 行动标记"""
+                type OrderFulfillment {
+                    """机器可读状态：pending_payment/pending_rider/rider_assigned/delivering/delivered 等"""
+                    statusKey: String!
+                    statusText: String!
+                    timeline: [OrderFulfillmentStep!]!
+                    promisedAt: DateTime
+                    eta: OrderFulfillmentEta!
+                    rider: CampusOrderRider
+                    deliveredAt: DateTime
+                    flags: OrderFulfillmentFlags!
+                    updatedAt: DateTime!
+                }
+
+                type OrderFulfillmentStep {
+                    key: String!
+                    label: String!
+                    done: Boolean!
+                    active: Boolean!
+                    at: DateTime
+                }
+
+                type OrderFulfillmentEta {
+                    minutes: Int!
+                    at: DateTime
+                    overdueMinutes: Int!
+                    """rider=骑手实时估算 / promised=承诺时间 / delivered=已送达 / none=无数据"""
+                    source: String!
+                }
+
+                type OrderFulfillmentFlags {
+                    canTrack: Boolean!
+                    canUrge: Boolean!
+                    isDelayed: Boolean!
+                    isTerminal: Boolean!
+                }
+
                 """配送目标楼栋（有坐标才返回）"""
                 type CampusRiderDestination {
                     name: String!
@@ -4244,6 +4284,8 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     """菜品每日限量/每人限购（§68）：当前渠道有限量配置商品的当日额度"""
                     campusProductDailyStock: [CampusProductDailyStock!]!
                     campusOrderRider(orderId: ID!): CampusOrderRider
+                    """统一履约状态投影（P0）：仅下单人本人可查，SSE 与 GraphQL 同口径"""
+                    orderFulfillment(orderId: ID!): OrderFulfillment!
                     """骑手侧顾客联系方式（号码保护）：仅本单骑手可查"""
                     campusRiderCustomerContact(orderId: ID!): CampusPrivacyContact!
                     """送达前 COD 应收金额（分）：仅本单骑手可查，非 COD 单 required=false"""

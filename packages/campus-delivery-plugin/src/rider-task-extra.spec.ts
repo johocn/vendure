@@ -75,7 +75,8 @@ describe('RiderTaskService.orderRider', () => {
         expect((await env2.svc.orderRider(ctx, 5))!.location).toBeNull();
     });
     it('楼栋有坐标时返回 destination 与直线距离/ETA；无坐标楼栋降级为 null', async () => {
-        // 骑手 (30.1,120.2) 与楼栋 (30.109,120.2) 纬度相差约 0.009° ≈ 1000m → ETA ≈ 4 分钟
+        // 骑手 (30.1,120.2) 与楼栋 (30.109,120.2) 纬度相差约 0.009° ≈ 1000m
+        // 道路 1300m / 4.2m/s ≈ 5.2min → 6 + 楼栋缓冲 2 = 8 分钟
         const env = makeEnv({
             order: {
                 id: 5,
@@ -89,7 +90,7 @@ describe('RiderTaskService.orderRider', () => {
         expect(r!.destination).toEqual({ name: '桂3栋', detail: '东单元', lat: 30.109, lng: 120.2 });
         expect(r!.distanceMeters).toBeGreaterThan(990);
         expect(r!.distanceMeters).toBeLessThan(1010);
-        expect(r!.etaMinutes).toBe(4);
+        expect(r!.etaMinutes).toBe(8);
 
         const env2 = makeEnv({
             order: {
@@ -114,7 +115,7 @@ describe('RiderTaskService.orderRider', () => {
 });
 
 describe('RiderTaskService.reportLocation', () => {
-    it('配送中本人订单按条件写落 riderLat/riderLng，并留痕轨迹（5s 内去重）', async () => {
+    it('配送中本人订单按条件写落 riderLat/riderLng，并留痕轨迹（4s 内去重）', async () => {
         const env = makeEnv({ order: { id: 5, customFields: { deliveryStaffId: '7', deliveryStatus: 'in_progress' } } });
         await env.svc.reportLocation({ channelId: 2 } as any, 5, 30.1, 120.2);
         expect(env.rawQuery).toHaveBeenCalledTimes(2);
@@ -125,7 +126,7 @@ describe('RiderTaskService.reportLocation', () => {
         expect(params).toEqual([30.1, 120.2, 5, '7', ['assigned', 'in_progress']]);
         const [trackSql, trackParams] = env.rawQuery.mock.calls[1];
         expect(trackSql).toContain('INSERT INTO campus_rider_location');
-        expect(trackSql).toContain('interval \'5 seconds\'');
+        expect(trackSql).toContain('interval \'4 seconds\'');
         expect(trackParams).toEqual([2, 5, 7, 30.1, 120.2]);
         expect(env.repoByEntity.Order.update).not.toHaveBeenCalled();
     });

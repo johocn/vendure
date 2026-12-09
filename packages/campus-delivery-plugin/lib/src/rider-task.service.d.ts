@@ -78,7 +78,7 @@ export declare class RiderTaskService {
         deliveryStatus: any;
         relayStage: string | null;
     } | null>;
-    /** 骑手位置上报：本人订单 + 仅 assigned/in_progress 可写（plan 2.2，10s/次）。 */
+    /** 骑手位置上报：本人订单 + 仅 assigned/in_progress 可写（plan 2.2，5s/次）。 */
     reportLocation(ctx: RequestContext, orderId: ID, lat: number, lng: number): Promise<Order>;
     /** 用户催单（plan 2.4）：仅下单人本人；校园履约单未终态可催（含待接单/大厅阶段）；10min 内重复催单拒绝。
      * 一期催单不推送骑手（骑手端任务卡轮询读 customFields.urged 显示提醒），大厅阶段由调度墙「顾客催单」告警提示运营。 */

@@ -3,6 +3,7 @@ import { R2MarkService } from './r2-mark.service';
 import { HallGrabService } from './hall-grab.service';
 import { HallService } from './hall.service';
 import { RiderTaskService } from './rider-task.service';
+import { OrderFulfillmentService } from './order-fulfillment.service';
 import { RelayReservationService } from './relay-reservation.service';
 export declare class RiderTaskShopResolver {
     private riderTaskService;
@@ -10,7 +11,10 @@ export declare class RiderTaskShopResolver {
     private hall;
     private hallGrab;
     private relay;
-    constructor(riderTaskService: RiderTaskService, r2Mark: R2MarkService, hall: HallService, hallGrab: HallGrabService, relay: RelayReservationService);
+    private fulfillment;
+    constructor(riderTaskService: RiderTaskService, r2Mark: R2MarkService, hall: HallService, hallGrab: HallGrabService, relay: RelayReservationService, fulfillment: OrderFulfillmentService);
+    /** 统一履约状态投影（P0）：状态机 + 时间线 + ETA + 骑手 + 行动标记，仅下单人本人可查 */
+    orderFulfillment(ctx: RequestContext, orderId: ID): Promise<import("./order-fulfillment.service").OrderFulfillmentSnapshot>;
     /** 接力预约看板（P0）：第一段 ETA 进入 15 分钟窗口的 R1/R2 单 + 本人已预约单 */
     campusRelayBoard(ctx: RequestContext): Promise<any[]>;
     /** 自营任务池（骑手端自营入口）：跨营业渠道 owned_pool 单，未认证骑手被 assertApprovedRider 拒绝 */

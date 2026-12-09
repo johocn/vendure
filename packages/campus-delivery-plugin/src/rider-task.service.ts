@@ -27,9 +27,8 @@ import { RiderService } from './rider.service';
 import { CodCollectionService } from './cod-receipt.service';
 import { ThirdPartyDeliveryService } from './third-party-delivery.service';
 import { CampusRoutePlanService } from './campus-route-plan.service';
+import { estimateTravelMinutes } from './delivery-eta';
 
-/** 校园骑手平均速度（m/s）：约 15km/h，用于 ETA 粗估 */
-const RIDER_SPEED_MPS = 4.2;
 /** 接力单交接等待补偿（分钟）：已派单未取货时，ETA 计入到点后的取货等待（P1-5 动态 ETA） */
 const HANDOVER_WAIT_MIN = 3;
 
@@ -156,11 +155,8 @@ export class RiderTaskService {
             }
         }
         const distanceMeters = location && destination ? Math.round(haversineMeters(location, destination)) : null;
-        // 快速估算：校园电瓶车约 15km/h（4.2m/s）；<30m 视为即将送达
-        let etaMinutes =
-            distanceMeters == null
-                ? null
-                : distanceMeters < 30 ? 0 : Math.max(1, Math.ceil(distanceMeters / RIDER_SPEED_MPS / 60));
+        // P0 ETA：道路距离（直线 × 绕行系数）+ 楼栋步行/上楼缓冲；<30m 视为即将送达
+        let etaMinutes = distanceMeters == null ? null : estimateTravelMinutes(distanceMeters);
         // P1-5 接力动态 ETA：第二段骑手已派单但尚未取货时，剩余路程 = 骑手→交接点 + 交接点→楼栋，
         // 另加交接等待补偿；已取货则沿用骑手→楼栋的实时位置 ETA。
         const relay = cf.fulfillmentRoute === 'R1' || cf.fulfillmentRoute === 'R2';
@@ -175,7 +171,8 @@ export class RiderTaskService {
                 const toUser = haversineMeters({ lat: hpLat, lng: hpLng }, destination);
                 const total = Math.round(toPoint + toUser);
                 // 已到交接点（<30m）只剩第二段 + 取货等待
-                etaMinutes = Math.max(1, Math.ceil(total / RIDER_SPEED_MPS / 60) + HANDOVER_WAIT_MIN);
+                // 到交接点不含上楼缓冲，另加交接等待
+                etaMinutes = estimateTravelMinutes(total, { entryBufferMin: 0 }) + HANDOVER_WAIT_MIN;
                 return {
                     realName: rcf.riderRealName ?? '骑手',
                     credit: rcf.riderCredit ?? 100,
@@ -204,7 +201,7 @@ export class RiderTaskService {
         };
     }
 
-    /** 骑手位置上报：本人订单 + 仅 assigned/in_progress 可写（plan 2.2，10s/次）。 */
+    /** 骑手位置上报：本人订单 + 仅 assigned/in_progress 可写（plan 2.2，5s/次）。 */
     async reportLocation(ctx: RequestContext, orderId: ID, lat: number, lng: number) {
         if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
             throw new UserInputError('位置坐标不合法');
@@ -223,7 +220,7 @@ export class RiderTaskService {
             throw new UserInputError('订单已被取消或改派，无法上报位置');
         }
         // P8-4 轨迹留痕：实时位置（Order.customFields）送达即清空，历史点位落 campus_rider_location。
-        // 同单 5s 内重复上报不落库（骑手端 10s/次，防重试/多端并发撑大表）；
+        // 同单 4s 内重复上报不落库（骑手端 5s/次，防重试/多端并发撑大表）；
         // 留痕失败绝不影响实时上报（C 端跟踪优先），仅告警供排查。
         try {
             await this.connection.rawConnection.query(
@@ -231,7 +228,7 @@ export class RiderTaskService {
                 + '("createdAt", "updatedAt", "channelId", "orderId", "riderCustomerId", lat, lng, "reportedAt") '
                 + 'SELECT now(), now(), $1, $2, $3, $4, $5, now() '
                 + 'WHERE NOT EXISTS (SELECT 1 FROM campus_rider_location '
-                + `WHERE "orderId" = $2 AND "reportedAt" > now() - interval '5 seconds')`,
+                + `WHERE "orderId" = $2 AND "reportedAt" > now() - interval '4 seconds')`,
                 [ctx.channelId, order.id, Number(cf.deliveryStaffId), lat, lng],
             );
         } catch (e: any) {

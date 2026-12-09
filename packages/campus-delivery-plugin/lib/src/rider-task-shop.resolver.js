@@ -19,14 +19,20 @@ const r2_mark_service_1 = require("./r2-mark.service");
 const hall_grab_service_1 = require("./hall-grab.service");
 const hall_service_1 = require("./hall.service");
 const rider_task_service_1 = require("./rider-task.service");
+const order_fulfillment_service_1 = require("./order-fulfillment.service");
 const relay_reservation_service_1 = require("./relay-reservation.service");
 let RiderTaskShopResolver = class RiderTaskShopResolver {
-    constructor(riderTaskService, r2Mark, hall, hallGrab, relay) {
+    constructor(riderTaskService, r2Mark, hall, hallGrab, relay, fulfillment) {
         this.riderTaskService = riderTaskService;
         this.r2Mark = r2Mark;
         this.hall = hall;
         this.hallGrab = hallGrab;
         this.relay = relay;
+        this.fulfillment = fulfillment;
+    }
+    /** 统一履约状态投影（P0）：状态机 + 时间线 + ETA + 骑手 + 行动标记，仅下单人本人可查 */
+    async orderFulfillment(ctx, orderId) {
+        return this.fulfillment.snapshot(ctx, orderId);
     }
     /** 接力预约看板（P0）：第一段 ETA 进入 15 分钟窗口的 R1/R2 单 + 本人已预约单 */
     async campusRelayBoard(ctx) {
@@ -113,6 +119,15 @@ let RiderTaskShopResolver = class RiderTaskShopResolver {
     }
 };
 exports.RiderTaskShopResolver = RiderTaskShopResolver;
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('orderId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:returntype", Promise)
+], RiderTaskShopResolver.prototype, "orderFulfillment", null);
 __decorate([
     (0, graphql_1.Query)(),
     (0, core_1.Allow)(core_1.Permission.Authenticated),
@@ -321,6 +336,7 @@ exports.RiderTaskShopResolver = RiderTaskShopResolver = __decorate([
         r2_mark_service_1.R2MarkService,
         hall_service_1.HallService,
         hall_grab_service_1.HallGrabService,
-        relay_reservation_service_1.RelayReservationService])
+        relay_reservation_service_1.RelayReservationService,
+        order_fulfillment_service_1.OrderFulfillmentService])
 ], RiderTaskShopResolver);
 //# sourceMappingURL=rider-task-shop.resolver.js.map
