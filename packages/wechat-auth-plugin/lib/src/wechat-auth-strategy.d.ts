@@ -10,6 +10,8 @@ export declare class WechatAuthenticationStrategy implements AuthenticationStrat
     readonly name = "wechat";
     private userService;
     private customerService;
+    private channelService;
+    private connection;
     constructor(options: WechatAuthPluginOptions);
     init(injector: Injector): Promise<void>;
     defineInputType(): DocumentNode;

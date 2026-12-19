@@ -15,6 +15,8 @@ class WechatAuthenticationStrategy {
     async init(injector) {
         this.userService = injector.get(core_1.UserService);
         this.customerService = injector.get(core_1.CustomerService);
+        this.channelService = injector.get(core_1.ChannelService);
+        this.connection = injector.get(core_1.TransactionalConnection);
     }
     defineInputType() {
         return (0, graphql_tag_1.gql) `
@@ -25,6 +27,7 @@ class WechatAuthenticationStrategy {
         `;
     }
     async authenticate(ctx, data) {
+        var _a;
         // 租户级登录方式开关检查（先于 devBypass）
         if (!(0, cjk_plugin_1.isAuthMethodEnabled)(ctx, 'wechat')) {
             throw new core_1.ForbiddenError();
@@ -78,9 +81,24 @@ class WechatAuthenticationStrategy {
                     return false;
                 }
             }
+            // 微信登录只建 User：Vendure 的 createCustomerUser 不创建 Customer 档案。缺档案的账号下单时
+            // order.customerId 为空，myOrders 按 customerId 查询永远查不到，表现为「下单成功但我的订单看不到」。
+            // 这里补齐建档并挂到当前渠道；历史遗留的纯 User 账号登录时同样自愈。
+            let customer = await this.customerService.findOneByUserId(ctx, user.id);
+            if (!customer) {
+                customer = await this.connection.getRepository(ctx, core_1.Customer).save(new core_1.Customer({
+                    emailAddress: identifier,
+                    firstName: (_a = userInfo === null || userInfo === void 0 ? void 0 : userInfo.nickname) !== null && _a !== void 0 ? _a : '',
+                    lastName: '',
+                    user,
+                }));
+                if (ctx.channelId) {
+                    await this.channelService.assignToChannels(ctx, core_1.Customer, customer.id, [ctx.channelId]);
+                }
+                core_1.Logger.info(`微信登录补齐顾客档案 userId=${user.id} customerId=${customer.id}`, constants_1.loggerCtx);
+            }
             // Update openid in custom fields
             try {
-                const customer = await this.customerService.findOneByUserId(ctx, user.id);
                 if (customer) {
                     const customFields = {};
                     if (type === 'mp') {

@@ -1,6 +1,6 @@
 import { DocumentNode } from 'graphql';
 import { gql } from 'graphql-tag';
-import { AuthenticationStrategy, Customer, CustomerService, ForbiddenError, Injector, Logger, RequestContext, User, UserService } from '@vendure/core';
+import { AuthenticationStrategy, ChannelService, Customer, CustomerService, ForbiddenError, Injector, Logger, RequestContext, TransactionalConnection, User, UserService } from '@vendure/core';
 import { getAuthOverride, isAuthMethodEnabled } from '@vendure/cjk-plugin';
 
 import { loggerCtx } from './constants';
@@ -19,12 +19,16 @@ export class WechatAuthenticationStrategy implements AuthenticationStrategy<Wech
 
     private userService: UserService;
     private customerService: CustomerService;
+    private channelService: ChannelService;
+    private connection: TransactionalConnection;
 
     constructor(private options: WechatAuthPluginOptions) {}
 
     async init(injector: Injector) {
         this.userService = injector.get(UserService);
         this.customerService = injector.get(CustomerService);
+        this.channelService = injector.get(ChannelService);
+        this.connection = injector.get(TransactionalConnection);
     }
 
     defineInputType(): DocumentNode {
@@ -97,9 +101,27 @@ export class WechatAuthenticationStrategy implements AuthenticationStrategy<Wech
                 }
             }
 
+            // 微信登录只建 User：Vendure 的 createCustomerUser 不创建 Customer 档案。缺档案的账号下单时
+            // order.customerId 为空，myOrders 按 customerId 查询永远查不到，表现为「下单成功但我的订单看不到」。
+            // 这里补齐建档并挂到当前渠道；历史遗留的纯 User 账号登录时同样自愈。
+            let customer = await this.customerService.findOneByUserId(ctx, user.id);
+            if (!customer) {
+                customer = await this.connection.getRepository(ctx, Customer).save(
+                    new Customer({
+                        emailAddress: identifier,
+                        firstName: userInfo?.nickname ?? '',
+                        lastName: '',
+                        user,
+                    }),
+                );
+                if (ctx.channelId) {
+                    await this.channelService.assignToChannels(ctx, Customer, customer.id, [ctx.channelId]);
+                }
+                Logger.info(`微信登录补齐顾客档案 userId=${user.id} customerId=${customer.id}`, loggerCtx);
+            }
+
             // Update openid in custom fields
             try {
-                const customer = await this.customerService.findOneByUserId(ctx, user.id);
                 if (customer) {
                     const customFields: Record<string, string> = {};
                     if (type === 'mp') {
