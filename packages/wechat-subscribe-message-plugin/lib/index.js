@@ -23,6 +23,7 @@ __exportStar(require("./src/channel-custom-fields"), exports);
 __exportStar(require("./src/wechat-message-provider"), exports);
 __exportStar(require("./src/default-wechat-message-provider"), exports);
 __exportStar(require("./src/subscribe-message.service"), exports);
+__exportStar(require("./src/rider-location-push.job"), exports);
 __exportStar(require("./src/subscribe-message-admin.resolver"), exports);
 __exportStar(require("./src/subscribe-message-shop.resolver"), exports);
 //# sourceMappingURL=index.js.map

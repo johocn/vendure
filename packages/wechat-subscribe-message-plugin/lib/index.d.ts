@@ -7,5 +7,6 @@ export * from './src/channel-custom-fields';
 export * from './src/wechat-message-provider';
 export * from './src/default-wechat-message-provider';
 export * from './src/subscribe-message.service';
+export * from './src/rider-location-push.job';
 export * from './src/subscribe-message-admin.resolver';
 export * from './src/subscribe-message-shop.resolver';

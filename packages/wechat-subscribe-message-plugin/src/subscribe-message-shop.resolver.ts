@@ -19,8 +19,9 @@ export class SubscribeMessageShopResolver {
     async createWechatSubscribeAuthUrl(
         @Ctx() ctx: RequestContext,
         @Args('redirectUrl', { nullable: true }) redirectUrl?: string,
+        @Args('purpose', { nullable: true }) purpose?: string,
     ): Promise<{ scene: number; url: string }> {
-        return this.subscribeMessageService.createAuthUrl(ctx, redirectUrl);
+        return this.subscribeMessageService.createAuthUrl(ctx, redirectUrl, purpose);
     }
 
     @Mutation()

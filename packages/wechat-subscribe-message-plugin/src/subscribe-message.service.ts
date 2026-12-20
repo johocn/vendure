@@ -48,6 +48,23 @@ export interface WechatSubscribeAuthUrl {
     url: string;
 }
 
+/**
+ * 一次性订阅授权用途，决定授权链接使用哪个模板 ID：
+ * - default：订单事件通知（沿用渠道既有模板链）
+ * - riderLocation：骑手位置提醒（每 5 分钟一条推送）
+ */
+export type WechatSubscribePurpose = 'default' | 'riderLocation';
+
+/**
+ * 单次下发结果。
+ * - sent：已下发，并消耗掉一条用户授权配额
+ * - no_quota：用户没有可用授权（一次性订阅需用户再次确认）
+ * - no_template：渠道未配置对应模板
+ * - no_customer：订单没有客户
+ * - failed：微信接口返回失败（配额已置 failed，不再重试）
+ */
+export type SubscribeDispatchResult = 'sent' | 'no_quota' | 'no_template' | 'no_customer' | 'failed';
+
 @Injectable()
 export class SubscribeMessageService {
     constructor(
@@ -136,6 +153,49 @@ export class SubscribeMessageService {
         return this.sendAndLog(ctx, Number(customerId), openid, templateId, data, page);
     }
 
+    /**
+     * 骑手位置提醒（一次性订阅）。
+     *
+     * 由 RiderLocationPushJob 每 5 分钟对「配送中且骑手有坐标」的订单调用一次。
+     * 微信一次性订阅每次授权只能下发 1 条，因此这里只消耗「授权过同一模板」的配额：
+     * 没有配额返回 no_quota，由 C 端提示用户再次订阅，绝不重复下发。
+     */
+    async sendRiderLocationMessage(
+        ctx: RequestContext,
+        order: { id: ID; code: string; customerId: ID | null | undefined },
+    ): Promise<SubscribeDispatchResult> {
+        const templateId = this.getRiderLocationTemplateId(ctx);
+        if (!templateId) {
+            Logger.debug(`Channel ${ctx.channelId} has no riderLocationTemplateId, skip`, loggerCtx);
+            return 'no_template';
+        }
+        if (!order.customerId) {
+            Logger.debug(`Order ${order.code} has no customer, skip rider location message`, loggerCtx);
+            return 'no_customer';
+        }
+        const keys = this.resolveRiderLocationFieldKeys(ctx);
+        const time = this.formatTimeNow();
+        // 服务号订阅模板默认只有一个 content 字段（实测 n3s36... 即 {{content.DATA}}）；
+        // 若运营配了两个字段则按「配送状态 + 时间」分别填充。
+        const data: Record<string, { value: string }> = {};
+        if (keys.length <= 1) {
+            data[keys[0] ?? 'content'] = {
+                value: `骑手正在配送（${time} 更新），点击查看实时位置`,
+            };
+        } else {
+            data[keys[0]] = { value: '骑手正在配送，点击查看位置' };
+            data[keys[1]] = { value: this.formatDateTimeNow() };
+        }
+        return this.dispatchToCustomer(
+            ctx,
+            Number(order.customerId),
+            order.code,
+            templateId,
+            data,
+            this.resolveRiderLocationUrl(ctx, order.code),
+        );
+    }
+
     // ===== 一次性订阅授权 =====
 
     /**
@@ -143,14 +203,25 @@ export class SubscribeMessageService {
      * 微信 scene 仅允许 0-10000 整型，且同用户同 scene 多次授权不累积下发权限，
      * 故为每次授权分配该用户当前未占用的 scene；回调匹配使用 reserved 随机串。
      */
-    async createAuthUrl(ctx: RequestContext, redirectUrl?: string): Promise<WechatSubscribeAuthUrl> {
+    async createAuthUrl(
+        ctx: RequestContext,
+        redirectUrl?: string,
+        purpose?: string | null,
+    ): Promise<WechatSubscribeAuthUrl> {
         const customer = await this.getActiveCustomer(ctx);
         if (!customer) {
             throw new ForbiddenError();
         }
-        const templateId = this.getOneTimeTemplateId(ctx);
+        const isRiderLocation = purpose === 'riderLocation';
+        const templateId = isRiderLocation
+            ? this.getRiderLocationTemplateId(ctx)
+            : this.getOneTimeTemplateId(ctx);
         if (!templateId) {
-            throw new UserInputError('当前店铺未配置一次性订阅消息模板');
+            throw new UserInputError(
+                isRiderLocation
+                    ? '当前店铺未配置骑手位置提醒模板'
+                    : '当前店铺未配置一次性订阅消息模板',
+            );
         }
         const appId = this.readWechatAppId(ctx);
         if (!appId) {
@@ -239,44 +310,62 @@ export class SubscribeMessageService {
         order: Order,
         templateId: string,
         data: Record<string, { value: string; color?: string }>,
-    ): Promise<void> {
+    ): Promise<SubscribeDispatchResult> {
         const customer = order.customer;
         if (!customer) {
             Logger.debug(`Order ${order.code} has no customer, skip subscribe message`, loggerCtx);
-            return;
+            return 'no_customer';
         }
+        return this.dispatchToCustomer(ctx, Number(customer.id), order.code, templateId, data);
+    }
 
+    /**
+     * 用「已授权未消费」的配额下发一条消息。
+     *
+     * templateId 参与匹配：微信要求下发模板与用户授权时的模板一致，否则字段校验失败（47003），
+     * 所以只消耗同模板的授权，避免「授权了 A 模板却被 B 模板的字段消费掉」。
+     */
+    private async dispatchToCustomer(
+        ctx: RequestContext,
+        customerId: number,
+        orderCode: string,
+        templateId: string,
+        data: Record<string, { value: string; color?: string }>,
+        pageOverride?: string,
+    ): Promise<SubscribeDispatchResult> {
         // 一次性订阅：必须使用用户已授权且未消费的 scene；没有授权则不下发。
-        const scene = await this.findAuthorizedScene(ctx, Number(customer.id));
+        const scene = await this.findAuthorizedScene(ctx, customerId, templateId);
         if (!scene?.openid) {
             Logger.debug(
-                `Customer ${customer.id} of order ${order.code} has no authorized subscribe scene, skip`,
+                `Customer ${customerId} of order ${orderCode} has no authorized subscribe scene, skip`,
                 loggerCtx,
             );
-            return;
+            return 'no_quota';
         }
 
         try {
             const log = await this.sendAndLog(
                 ctx,
-                Number(customer.id),
+                customerId,
                 scene.openid,
                 scene.templateId || templateId,
                 data,
-                this.resolveOrderUrl(ctx, order),
+                pageOverride ?? this.resolveOrderUrl(ctx, orderCode),
                 scene.scene,
             );
             if (log.status === 'sent') {
                 await this.finishScene(ctx, scene.id, 'used');
-            } else {
-                await this.finishScene(ctx, scene.id, 'failed', log.errorMsg);
+                return 'sent';
             }
+            await this.finishScene(ctx, scene.id, 'failed', log.errorMsg);
+            return 'failed';
         } catch (e: any) {
             await this.finishScene(ctx, scene.id, 'failed', e?.message ?? String(e)).catch(() => undefined);
             Logger.error(
-                `Failed to send subscribe message for order ${order.code}: ${e?.message ?? e}`,
+                `Failed to send subscribe message for order ${orderCode}: ${e?.message ?? e}`,
                 loggerCtx,
             );
+            return 'failed';
         }
     }
 
@@ -438,11 +527,13 @@ export class SubscribeMessageService {
     private async findAuthorizedScene(
         ctx: RequestContext,
         customerId: number,
+        templateId?: string,
     ): Promise<WechatSubscribeScene | null> {
         return this.connection.getRepository(ctx, WechatSubscribeScene).findOne({
             where: {
                 customerId,
                 status: 'authorized',
+                ...(templateId ? { templateId } : {}),
             },
             order: { createdAt: 'ASC' },
         });
@@ -462,8 +553,8 @@ export class SubscribeMessageService {
     }
 
     /** 订阅消息跳转链接：一次性订阅接口只支持完整 URL（公众号图文/网页） */
-    private resolveOrderUrl(ctx: RequestContext, order: Order): string | undefined {
-        const pagePath = `/#/pkg-order/pages/order-detail?code=${encodeURIComponent(order.code)}`;
+    private resolveOrderUrl(ctx: RequestContext, orderCode: string): string | undefined {
+        const pagePath = `/#/pkg-order/pages/order-detail?code=${encodeURIComponent(orderCode)}`;
         // 优先用事件请求的 host（C 端接口与站点同域，天然区分租户域名）
         const req: any = (ctx as any).req;
         const host = req?.headers?.host;
@@ -486,6 +577,36 @@ export class SubscribeMessageService {
     ): string | null {
         const cf = (ctx.channel as any)?.customFields ?? {};
         return cf[field] ?? null;
+    }
+
+    /** 骑手位置提醒模板 ID（独立字段，不回落到订单事件模板，避免字段名不匹配） */
+    private getRiderLocationTemplateId(ctx: RequestContext): string | null {
+        return this.getChannelTemplateId(ctx, 'riderLocationTemplateId');
+    }
+
+    /**
+     * 骑手位置提醒的跳转地址。
+     * 外卖 H5 挂在站点子路径（如 /waimai/），与订单事件消息的站点根路径不同，
+     * 因此用渠道字段单独配置，{code} 替换为订单号；未配置时回落到订单详情地址。
+     */
+    private resolveRiderLocationUrl(ctx: RequestContext, orderCode: string): string | undefined {
+        const template = this.getChannelTemplateId(ctx, 'riderLocationUrlTemplate');
+        const code = encodeURIComponent(orderCode);
+        if (template) return template.split('{code}').join(code);
+        return this.resolveOrderUrl(ctx, orderCode);
+    }
+
+    /**
+     * 骑手位置模板字段名：逗号分隔。服务号「订阅模板消息」只有一个 content 字段，
+     * 因此默认 ['content']；模板字段不同（如 thing1,time2）时由运营在渠道上改配，无需改代码。
+     */
+    private resolveRiderLocationFieldKeys(ctx: RequestContext): string[] {
+        const raw = (ctx.channel as any)?.customFields?.riderLocationFieldKeys;
+        const keys = String(raw ?? '')
+            .split(',')
+            .map(k => k.trim())
+            .filter(Boolean);
+        return keys.length ? keys : ['content'];
     }
 
     private resolvePage(ctx: RequestContext): string | undefined {
@@ -512,5 +633,19 @@ export class SubscribeMessageService {
     private formatDate(date: Date): string {
         const pad = (n: number) => String(n).padStart(2, '0');
         return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+    }
+
+    /** 微信 time 类型字段：YYYY-MM-DD HH:mm（不带秒） */
+    private formatDateTimeNow(): string {
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const now = new Date();
+        return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    }
+
+    /** 内容里的时间戳：HH:mm */
+    private formatTimeNow(): string {
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const now = new Date();
+        return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
     }
 }

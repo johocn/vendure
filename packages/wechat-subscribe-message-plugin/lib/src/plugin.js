@@ -19,6 +19,8 @@ const core_1 = require("@vendure/core");
 const channel_custom_fields_1 = require("./channel-custom-fields");
 const constants_1 = require("./constants");
 const default_wechat_message_provider_1 = require("./default-wechat-message-provider");
+const rider_location_columns_1 = require("./migrations/rider-location-columns");
+const rider_location_push_job_1 = require("./rider-location-push.job");
 const subscribe_message_admin_resolver_1 = require("./subscribe-message-admin.resolver");
 const subscribe_message_log_entity_1 = require("./subscribe-message-log.entity");
 const subscribe_message_shop_resolver_1 = require("./subscribe-message-shop.resolver");
@@ -86,14 +88,15 @@ const shopSchema = () => gql `
     }
 
     extend type Mutation {
-        createWechatSubscribeAuthUrl(redirectUrl: String): WechatSubscribeAuthUrl!
+        createWechatSubscribeAuthUrl(redirectUrl: String, purpose: String): WechatSubscribeAuthUrl!
         confirmWechatSubscribeAuth(input: ConfirmWechatSubscribeAuthInput!): Boolean!
     }
 `;
 let WechatSubscribeMessagePlugin = WechatSubscribeMessagePlugin_1 = class WechatSubscribeMessagePlugin {
-    constructor(options, subscribeMessageService, eventBus) {
+    constructor(options, subscribeMessageService, riderLocationPushJob, eventBus) {
         this.options = options;
         this.subscribeMessageService = subscribeMessageService;
+        this.riderLocationPushJob = riderLocationPushJob;
         this.eventBus = eventBus;
     }
     static init(options) {
@@ -120,6 +123,8 @@ let WechatSubscribeMessagePlugin = WechatSubscribeMessagePlugin_1 = class Wechat
             void this.handleOrderRefunded(event);
         });
         core_1.Logger.info('WechatSubscribeMessagePlugin initialized', constants_1.loggerCtx);
+        // 骑手位置提醒：每 5 分钟对在途订单尝试推送一条（一次性订阅配额耗尽即停）
+        this.riderLocationPushJob.start();
     }
     async handleOrderPaid(event) {
         var _a;
@@ -176,6 +181,8 @@ exports.WechatSubscribeMessagePlugin = WechatSubscribeMessagePlugin = WechatSubs
                 inject: [constants_1.SUBSCRIBE_MESSAGE_PLUGIN_OPTIONS],
             },
             subscribe_message_service_1.SubscribeMessageService,
+            rider_location_columns_1.RiderLocationChannelColumnsMigration,
+            rider_location_push_job_1.RiderLocationPushJob,
         ],
         adminApiExtensions: {
             schema: adminSchema,
@@ -198,6 +205,7 @@ exports.WechatSubscribeMessagePlugin = WechatSubscribeMessagePlugin = WechatSubs
     }),
     __param(0, (0, common_1.Inject)(constants_1.SUBSCRIBE_MESSAGE_PLUGIN_OPTIONS)),
     __metadata("design:paramtypes", [Object, subscribe_message_service_1.SubscribeMessageService,
+        rider_location_push_job_1.RiderLocationPushJob,
         core_1.EventBus])
 ], WechatSubscribeMessagePlugin);
 //# sourceMappingURL=plugin.js.map

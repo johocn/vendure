@@ -27,8 +27,8 @@ let SubscribeMessageShopResolver = class SubscribeMessageShopResolver {
     constructor(subscribeMessageService) {
         this.subscribeMessageService = subscribeMessageService;
     }
-    async createWechatSubscribeAuthUrl(ctx, redirectUrl) {
-        return this.subscribeMessageService.createAuthUrl(ctx, redirectUrl);
+    async createWechatSubscribeAuthUrl(ctx, redirectUrl, purpose) {
+        return this.subscribeMessageService.createAuthUrl(ctx, redirectUrl, purpose);
     }
     async confirmWechatSubscribeAuth(ctx, input) {
         return this.subscribeMessageService.confirmAuth(ctx, input);
@@ -40,8 +40,9 @@ __decorate([
     (0, core_1.Allow)(core_1.Permission.Authenticated),
     __param(0, (0, core_1.Ctx)()),
     __param(1, (0, graphql_1.Args)('redirectUrl', { nullable: true })),
+    __param(2, (0, graphql_1.Args)('purpose', { nullable: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [core_1.RequestContext, String]),
+    __metadata("design:paramtypes", [core_1.RequestContext, String, String]),
     __metadata("design:returntype", Promise)
 ], SubscribeMessageShopResolver.prototype, "createWechatSubscribeAuthUrl", null);
 __decorate([

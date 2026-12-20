@@ -12,6 +12,8 @@ import {
 import { subscribeMessageChannelCustomFields } from './channel-custom-fields';
 import { SUBSCRIBE_MESSAGE_PLUGIN_OPTIONS, WECHAT_MESSAGE_PROVIDER, loggerCtx } from './constants';
 import { DefaultWechatMessageProvider } from './default-wechat-message-provider';
+import { RiderLocationChannelColumnsMigration } from './migrations/rider-location-columns';
+import { RiderLocationPushJob } from './rider-location-push.job';
 import { SubscribeMessageAdminResolver } from './subscribe-message-admin.resolver';
 import { SubscribeMessageLog } from './subscribe-message-log.entity';
 import { SubscribeMessageShopResolver } from './subscribe-message-shop.resolver';
@@ -84,7 +86,7 @@ const shopSchema = () => gql`
     }
 
     extend type Mutation {
-        createWechatSubscribeAuthUrl(redirectUrl: String): WechatSubscribeAuthUrl!
+        createWechatSubscribeAuthUrl(redirectUrl: String, purpose: String): WechatSubscribeAuthUrl!
         confirmWechatSubscribeAuth(input: ConfirmWechatSubscribeAuthInput!): Boolean!
     }
 `;
@@ -103,6 +105,8 @@ const shopSchema = () => gql`
             inject: [SUBSCRIBE_MESSAGE_PLUGIN_OPTIONS],
         },
         SubscribeMessageService,
+        RiderLocationChannelColumnsMigration,
+        RiderLocationPushJob,
     ],
     adminApiExtensions: {
         schema: adminSchema,
@@ -131,6 +135,7 @@ export class WechatSubscribeMessagePlugin implements OnApplicationBootstrap {
     constructor(
         @Inject(SUBSCRIBE_MESSAGE_PLUGIN_OPTIONS) private options: WechatSubscribeMessagePluginOptions,
         private subscribeMessageService: SubscribeMessageService,
+        private riderLocationPushJob: RiderLocationPushJob,
         private eventBus: EventBus,
     ) {}
 
@@ -159,6 +164,9 @@ export class WechatSubscribeMessagePlugin implements OnApplicationBootstrap {
         });
 
         Logger.info('WechatSubscribeMessagePlugin initialized', loggerCtx);
+
+        // 骑手位置提醒：每 5 分钟对在途订单尝试推送一条（一次性订阅配额耗尽即停）
+        this.riderLocationPushJob.start();
     }
 
     private async handleOrderPaid(event: PaymentStateTransitionEvent): Promise<void> {

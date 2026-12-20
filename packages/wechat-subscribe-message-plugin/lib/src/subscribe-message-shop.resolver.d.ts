@@ -10,7 +10,7 @@ import { ConfirmWechatSubscribeAuthInput, SubscribeMessageService } from './subs
 export declare class SubscribeMessageShopResolver {
     private subscribeMessageService;
     constructor(subscribeMessageService: SubscribeMessageService);
-    createWechatSubscribeAuthUrl(ctx: RequestContext, redirectUrl?: string): Promise<{
+    createWechatSubscribeAuthUrl(ctx: RequestContext, redirectUrl?: string, purpose?: string): Promise<{
         scene: number;
         url: string;
     }>;
