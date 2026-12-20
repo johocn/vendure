@@ -36,6 +36,8 @@ export declare class RiderTaskService {
     private riderResendAt;
     /** 任务列表惰性路线规划限频（骑手 id 维度，防轮询重复计算） */
     private routeSeqAt;
+    /** 真实路网 ETA 缓存（orderId+模式，60s） */
+    private roadEtaCache;
     constructor(connection: TransactionalConnection, riderService: RiderService, credit: RiderCreditService, hall: HallService, notify: CampusNotifyService, privacy: PrivacyNumberService, 
     /** 自营单第一段交接（复用 completeFirstLeg 入厅/直送语义） */
     thirdParty: ThirdPartyDeliveryService, feishu?: FeishuNotifyService | undefined, 
@@ -78,6 +80,8 @@ export declare class RiderTaskService {
         deliveryStatus: any;
         relayStage: string | null;
     } | null>;
+    /** 真实路网 ETA（腾讯骑行矩阵，60s 缓存）；测试环境/接口失败回退直线估算 */
+    private roadEtaMinutes;
     /** 骑手位置上报：本人订单 + 仅 assigned/in_progress 可写（plan 2.2，5s/次）。 */
     reportLocation(ctx: RequestContext, orderId: ID, lat: number, lng: number): Promise<Order>;
     /** 用户催单（plan 2.4）：仅下单人本人；校园履约单未终态可催（含待接单/大厅阶段）；10min 内重复催单拒绝。

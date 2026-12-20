@@ -17,7 +17,8 @@ export declare class CapacityService {
         paused: boolean;
         ridersOnline: number;
     }>;
-    /** 心跳（带骑手资格校验的封装）：骑手端 30s 定时调 */
+    /** 心跳（带骑手资格校验的封装）：骑手端 30s 定时调。
+     *  只校验审核态：信用分不足者不能再接新单，但心跳/在途配送必须继续，否则页面轮询整片报错。 */
     heartbeat(ctx: RequestContext): Promise<{
         online: boolean;
     }>;

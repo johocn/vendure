@@ -30,6 +30,10 @@ __decorate([
     (0, typeorm_1.Column)('int'),
     __metadata("design:type", Object)
 ], CampusZone.prototype, "channelId", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: 'int', nullable: true }),
+    __metadata("design:type", Object)
+], CampusZone.prototype, "schoolId", void 0);
 exports.CampusZone = CampusZone = __decorate([
     (0, typeorm_1.Entity)(),
     __metadata("design:paramtypes", [Object])

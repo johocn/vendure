@@ -16,3 +16,8 @@ export interface TravelEtaOptions {
  * 距离不可用或 <30m 视为已到楼下，返回 0。
  */
 export declare function estimateTravelMinutes(distanceMeters: number, opts?: TravelEtaOptions): number;
+/**
+ * 剩余出餐时间（分钟）：平均出餐时长扣除接单至今已过时间，向上取整，最小 0。
+ * 无接单时间（历史单/未开启商家确认）返回完整出餐时长，由调用方决定是否计入。
+ */
+export declare function prepRemainingMinutes(acceptedAt: Date | string | null | undefined, prepMinutes: number, now?: number): number;

@@ -27,7 +27,8 @@ export class RiderWalletService {
     }
 
     async myRiderWallet(ctx: RequestContext) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        // 钱包是已赚收入：只校验审核态，不因信用分不足而无法查看/提现
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const pc = await this.platformCtx();
         await this.settlePendingEarnings(pc, rider.id as number);
         const port = getCouponBalancePort();
@@ -79,7 +80,7 @@ export class RiderWalletService {
 
     /** 余额流水（recharge-card BalanceTransaction，默认渠道本人倒序） */
     async riderBalanceHistory(ctx: RequestContext, skip?: number, take?: number) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const pc = await this.platformCtx();
         const safeSkip = Math.max(0, skip ?? 0);
         const safeTake = Math.min(Math.max(take ?? 20, 1), 200);
@@ -96,7 +97,7 @@ export class RiderWalletService {
 
     /** 本人提现申请记录（平台级，倒序） */
     async riderWithdrawRequests(ctx: RequestContext, skip?: number, take?: number) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const pc = await this.platformCtx();
         const safeSkip = Math.max(0, skip ?? 0);
         const safeTake = Math.min(Math.max(take ?? 20, 1), 200);
@@ -112,7 +113,8 @@ export class RiderWalletService {
 
     /** 提现申请：校验骑手 + ≥¥10 + 无在途申请 + ≤可提现 → 扣款冻结 → PENDING 申请 */
     async riderWithdraw(ctx: RequestContext, input: { amount: number; channel: string; account: string }) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        // 提现的是已完成配送的收入，不应被「暂停接新单」限制
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const amount = Math.floor(input.amount);
         if (!amount || amount < MIN_WITHDRAW_AMOUNT) throw new UserInputError('最低提现金额为 ¥10');
         if (!input.channel?.trim()) throw new UserInputError('请选择收款渠道');

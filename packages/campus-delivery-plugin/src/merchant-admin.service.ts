@@ -1997,7 +1997,7 @@ export class MerchantAdminService {
 
     /** 接单内核（手动/自动共用）：条件写防并发 + 用户通知 + 接单即出票；返回是否真正迁移成功 */
     async transitionToAccepted(ctx: RequestContext, orderId: ID, trigger: 'manual' | 'auto'): Promise<boolean> {
-        const patch: Record<string, unknown> = { hallStatus: 'accepted' };
+        const patch: Record<string, unknown> = { hallStatus: 'accepted', acceptedAt: new Date() };
         // 自动接单留痕：既做每日上限统计，也方便客服区分人工/自动接单
         if (trigger === 'auto') patch.autoAcceptedAt = new Date();
         // 条件写：与用户取消/调度商家超时兜底并发时，已脱厅单不得被改回 accepted

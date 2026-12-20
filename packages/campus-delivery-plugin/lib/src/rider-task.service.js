@@ -32,6 +32,7 @@ const cod_receipt_service_1 = require("./cod-receipt.service");
 const third_party_delivery_service_1 = require("./third-party-delivery.service");
 const campus_route_plan_service_1 = require("./campus-route-plan.service");
 const delivery_eta_1 = require("./delivery-eta");
+const tencent_distance_matrix_1 = require("./tencent-distance-matrix");
 /** 接力单交接等待补偿（分钟）：已派单未取货时，ETA 计入到点后的取货等待（P1-5 动态 ETA） */
 const HANDOVER_WAIT_MIN = 3;
 /** 任务列表缺路线序号时的惰性规划限频：规划失败（缺点/服务异常）不随 8s 轮询反复打导航接口 */
@@ -39,6 +40,8 @@ const ROUTE_SEQ_REFRESH_MS = 60000;
 /** 交接码连续错误上限 / 锁定时长（进程内计数，pm2 单实例足够）；有效期见 handover-code.ts */
 const HANDOVER_MAX_FAILS = 5;
 const HANDOVER_LOCK_MS = 10 * 60000;
+/** 真实路网 ETA 进程内缓存：防止 3s 快照轮询重复打地图接口 */
+const ROAD_ETA_TTL_MS = 60000;
 /** 骑手异常上报类型白名单（与 H5 上报面板一致）：防任意字符串污染调度墙与追责记录 */
 const EXCEPTION_TYPES = [
     'merchant_issue', 'no_recipient', 'food_spilled', 'other',
@@ -86,6 +89,8 @@ let RiderTaskService = RiderTaskService_1 = class RiderTaskService {
         this.riderResendAt = new Map();
         /** 任务列表惰性路线规划限频（骑手 id 维度，防轮询重复计算） */
         this.routeSeqAt = new Map();
+        /** 真实路网 ETA 缓存（orderId+模式，60s） */
+        this.roadEtaCache = new Map();
     }
     /** 骑手侧顾客联系方式（号码保护）：仅本单骑手可查，真实号不出服务端。
      * 未开启号码保护时返回真实号（行为与旧版一致），前端统一用 display/callable 展示与拨号。 */
@@ -156,8 +161,10 @@ let RiderTaskService = RiderTaskService_1 = class RiderTaskService {
             }
         }
         const distanceMeters = location && destination ? Math.round(haversineMeters(location, destination)) : null;
-        // P0 ETA：道路距离（直线 × 绕行系数）+ 楼栋步行/上楼缓冲；<30m 视为即将送达
-        let etaMinutes = distanceMeters == null ? null : (0, delivery_eta_1.estimateTravelMinutes)(distanceMeters);
+        // P0 ETA：真实路网距离（腾讯骑行矩阵）+ 楼栋缓冲；接口失败回退直线 × 绕行系数
+        let etaMinutes = distanceMeters == null
+            ? null
+            : await this.roadEtaMinutes(`direct:${order.id}`, [location, destination], distanceMeters);
         // P1-5 接力动态 ETA：第二段骑手已派单但尚未取货时，剩余路程 = 骑手→交接点 + 交接点→楼栋，
         // 另加交接等待补偿；已取货则沿用骑手→楼栋的实时位置 ETA。
         const relay = cf.fulfillmentRoute === 'R1' || cf.fulfillmentRoute === 'R2';
@@ -173,7 +180,7 @@ let RiderTaskService = RiderTaskService_1 = class RiderTaskService {
                 const total = Math.round(toPoint + toUser);
                 // 已到交接点（<30m）只剩第二段 + 取货等待
                 // 到交接点不含上楼缓冲，另加交接等待
-                etaMinutes = (0, delivery_eta_1.estimateTravelMinutes)(total, { entryBufferMin: 0 }) + HANDOVER_WAIT_MIN;
+                etaMinutes = (await this.roadEtaMinutes(`relay:${order.id}`, [location, { lat: hpLat, lng: hpLng }, destination], total, 0)) + HANDOVER_WAIT_MIN;
                 return {
                     realName: (_h = rcf.riderRealName) !== null && _h !== void 0 ? _h : '骑手',
                     credit: (_j = rcf.riderCredit) !== null && _j !== void 0 ? _j : 100,
@@ -199,6 +206,42 @@ let RiderTaskService = RiderTaskService_1 = class RiderTaskService {
             deliveryStatus: (_o = cf.deliveryStatus) !== null && _o !== void 0 ? _o : null,
             relayStage,
         };
+    }
+    /** 真实路网 ETA（腾讯骑行矩阵，60s 缓存）；测试环境/接口失败回退直线估算 */
+    async roadEtaMinutes(cacheKey, points, fallbackMeters, entryBufferMin) {
+        var _a;
+        const hit = this.roadEtaCache.get(cacheKey);
+        if (hit && Date.now() - hit.at < ROAD_ETA_TTL_MS)
+            return hit.minutes;
+        let minutes = (0, delivery_eta_1.estimateTravelMinutes)(fallbackMeters, { entryBufferMin });
+        // 单测不请求外网，统一走直线兜底
+        if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+            try {
+                // 坐标降精度到约 110m，减少移动过程中的重复请求（矩阵模块另有 3 分钟缓存）
+                const rounded = points.map(p => ({
+                    lat: Number(p.lat.toFixed(3)),
+                    lng: Number(p.lng.toFixed(3)),
+                }));
+                const matrix = await (0, tencent_distance_matrix_1.tencentDistanceMatrix)(rounded);
+                let meters = 0;
+                for (let i = 0; i + 1 < rounded.length; i++) {
+                    const d = Number((_a = matrix === null || matrix === void 0 ? void 0 : matrix[i]) === null || _a === void 0 ? void 0 : _a[i + 1]);
+                    if (!Number.isFinite(d) || d <= 0) {
+                        meters = 0;
+                        break;
+                    }
+                    meters += d;
+                }
+                // 路网距离不再乘绕行系数
+                if (meters > 0)
+                    minutes = (0, delivery_eta_1.estimateTravelMinutes)(meters, { detourFactor: 1, entryBufferMin });
+            }
+            catch (_b) {
+                // 地图接口异常：保留直线兜底，不阻断跟踪页
+            }
+        }
+        this.roadEtaCache.set(cacheKey, { at: Date.now(), minutes });
+        return minutes;
     }
     /** 骑手位置上报：本人订单 + 仅 assigned/in_progress 可写（plan 2.2，5s/次）。 */
     async reportLocation(ctx, orderId, lat, lng) {
@@ -274,7 +317,7 @@ let RiderTaskService = RiderTaskService_1 = class RiderTaskService {
      * 渠道过滤：Order 无标量 channelId，join order.channels 过滤 channel.id（同 hall()）。 */
     async myTasks(ctx, status) {
         var _a;
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const load = () => this.myTasksQuery(ctx, rider.id, status).getMany();
         const orders = await load();
         const active = orders.filter(o => {
@@ -447,11 +490,12 @@ let RiderTaskService = RiderTaskService_1 = class RiderTaskService {
             + '"customFieldsHandoverwaitsec" = COALESCE("customFieldsHandoverwaitsec", $6), '
             + '"customFieldsLeg1latereason" = COALESCE("customFieldsLeg1latereason", $7), '
             + '"customFieldsPickupphotos" = COALESCE("customFieldsPickupphotos", $8), '
-            + '"customFieldsPickupphotoat" = COALESCE("customFieldsPickupphotoat", $9) '
+            + '"customFieldsPickupphotoat" = COALESCE("customFieldsPickupphotoat", $9), '
+            + '"customFieldsPickedupat" = COALESCE("customFieldsPickedupat", $10) '
             + 'WHERE id = $2 AND "customFieldsDeliverystatus" = $3 '
             + 'AND "customFieldsDeliverystaffid" = $4 AND "customFieldsHallstatus" = $5 '
             + `AND "state" <> 'Cancelled' RETURNING id`, ['in_progress', order.id, 'assigned', String((_g = cf.deliveryStaffId) !== null && _g !== void 0 ? _g : ''), 'grabbed', waitSec, lateReason || null,
-            (photos === null || photos === void 0 ? void 0 : photos.length) ? photos.join(',') : null, (photos === null || photos === void 0 ? void 0 : photos.length) ? pickedAt : null]);
+            (photos === null || photos === void 0 ? void 0 : photos.length) ? photos.join(',') : null, (photos === null || photos === void 0 ? void 0 : photos.length) ? pickedAt : null, pickedAt]);
         const rows = Array.isArray(res) && Array.isArray(res[0]) ? res[0] : res;
         if (!Array.isArray(rows) || !rows.length) {
             throw new core_1.UserInputError('订单已被取消或改派，无法开始配送');
@@ -643,7 +687,7 @@ let RiderTaskService = RiderTaskService_1 = class RiderTaskService {
         if (!(photos === null || photos === void 0 ? void 0 : photos.length))
             throw new core_1.UserInputError('送达需至少一张照片');
         const order = await this.assertOwner(ctx, orderId, 'in_progress');
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const hallStatus = String((_b = (_a = order.customFields) === null || _a === void 0 ? void 0 : _a.hallStatus) !== null && _b !== void 0 ? _b : '');
         // 自营单仅 R3（直送学生）可由骑手直接送达；R1/R2 自营单必须先「送达交接点」进接力大厅
         if (hallStatus === 'owned_dispatched'
@@ -855,7 +899,8 @@ let RiderTaskService = RiderTaskService_1 = class RiderTaskService {
         return cfg;
     }
     async assertOwner(ctx, orderId, expect) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        // 在途履约（取货/送达/转单/联系顾客/上报异常）只看审核态：信用分不足仍必须能送达已接订单
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const order = await this.connection
             .getRepository(ctx, core_1.Order)
             .findOne({ where: { id: orderId }, relations: ['customer', 'channels', 'surcharges'] });

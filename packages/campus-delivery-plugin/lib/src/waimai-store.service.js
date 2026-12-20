@@ -202,7 +202,7 @@ let WaimaiStoreService = class WaimaiStoreService {
     /** 店铺列表：有履约配置的渠道即外卖店铺（跨渠道公开元数据聚合，供 C 端首页）。
      * 不再下发 channelToken；C 端进店时按 channelId 调 campusStoreEntry 单店换取。 */
     async listStores(ctx) {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7;
         const configs = await this.connection.getRepository(ctx, campus_fulfillment_config_entity_1.CampusFulfillmentConfig).find();
         const byChannel = new Map(configs.map(c => [Number(c.channelId), c]));
         const channels = await this.connection.getRepository(ctx, core_1.Channel).find();
@@ -214,7 +214,7 @@ let WaimaiStoreService = class WaimaiStoreService {
                 order: { isDefault: 'DESC', id: 'ASC' },
             });
         }
-        catch (_7) {
+        catch (_8) {
             // 店铺坐标表未就绪时不阻断 C 端店铺列表
         }
         const defaultStoreByChannel = new Map();
@@ -222,6 +222,24 @@ let WaimaiStoreService = class WaimaiStoreService {
             const key = Number(s.channelId);
             if (!defaultStoreByChannel.has(key))
                 defaultStoreByChannel.set(key, s);
+        }
+        // 空店铺不上首页：统计各渠道「已上架商品」数量（商品/变体均启用），0 商品的渠道不在 C 端列表暴露。
+        // 仅影响展示，admin 配置视图仍可见，便于补货后再自动出现。
+        const productCountByChannel = new Map();
+        let productCountReady = false;
+        try {
+            const rows = await this.connection.rawConnection.query(`SELECT pc."channelId" AS "channelId", COUNT(pv.id) AS cnt
+                   FROM product_channels_channel pc
+                   JOIN product p ON p.id = pc."productId"
+                   JOIN product_variant pv ON pv."productId" = p.id
+                  WHERE p.enabled = true AND pv.enabled = true AND p."deletedAt" IS NULL
+                  GROUP BY pc."channelId"`);
+            for (const r of rows)
+                productCountByChannel.set(Number(r.channelId), Number(r.cnt));
+            productCountReady = true;
+        }
+        catch (_9) {
+            // 统计失败时不过滤，避免误伤整页店铺列表
         }
         const stores = [];
         const now = Date.now();
@@ -239,48 +257,51 @@ let WaimaiStoreService = class WaimaiStoreService {
             // L2：未设置行业按餐饮处理（只有显式非餐饮才剔除）。
             if (!isCateringIndustry(cf))
                 continue;
+            // 空店铺过滤：无已上架商品的渠道不展示（避免用户进店看到「该分类暂无商品」）
+            if (productCountReady && ((_b = productCountByChannel.get(Number(ch.id))) !== null && _b !== void 0 ? _b : 0) <= 0)
+                continue;
             // 营业日历（§70）：今日在休业名单中则整店休业（优先于营业时间判断）
             const closure = (0, closure_calendar_1.closedToday)((0, closure_calendar_1.safeClosureDates)(cfg.closureDates, now), now);
             stores.push({
                 channelId: Number(ch.id),
                 name: displayName,
-                logo: (_b = cf.waimaiLogo) !== null && _b !== void 0 ? _b : null,
+                logo: (_c = cf.waimaiLogo) !== null && _c !== void 0 ? _c : null,
                 tags: typeof cf.waimaiTags === 'string' && cf.waimaiTags.length
                     ? cf.waimaiTags.split(',').map((t) => t.trim()).filter(Boolean)
                     : [],
-                monthlySales: (_c = cf.waimaiMonthlySales) !== null && _c !== void 0 ? _c : 0,
-                promoText: (_d = cf.waimaiPromoText) !== null && _d !== void 0 ? _d : null,
+                monthlySales: (_d = cf.waimaiMonthlySales) !== null && _d !== void 0 ? _d : 0,
+                promoText: (_e = cf.waimaiPromoText) !== null && _e !== void 0 ? _e : null,
                 paused: cfg.paused,
-                routesEnabled: (_e = cfg.routesEnabled) !== null && _e !== void 0 ? _e : [],
+                routesEnabled: (_f = cfg.routesEnabled) !== null && _f !== void 0 ? _f : [],
                 r1Available: (0, route_matrix_1.isRouteDeliverable)('R1', cfg),
-                deliveryMinutes: (_f = cfg.deliveryMinutes) !== null && _f !== void 0 ? _f : null,
-                minOrderAmount: (_g = cfg.minOrderAmount) !== null && _g !== void 0 ? _g : null,
-                deliveryFee: (_h = cfg.deliveryFee) !== null && _h !== void 0 ? _h : null,
-                storeAddress: (_k = (_j = pickup === null || pickup === void 0 ? void 0 : pickup.address) !== null && _j !== void 0 ? _j : cfg.storeAddress) !== null && _k !== void 0 ? _k : null,
-                storeLat: (pickup === null || pickup === void 0 ? void 0 : pickup.lat) != null ? Number(pickup.lat) : ((_l = cfg.storeLat) !== null && _l !== void 0 ? _l : null),
-                storeLng: (pickup === null || pickup === void 0 ? void 0 : pickup.lng) != null ? Number(pickup.lng) : ((_m = cfg.storeLng) !== null && _m !== void 0 ? _m : null),
-                storePhone: (_p = (_o = pickup === null || pickup === void 0 ? void 0 : pickup.phone) !== null && _o !== void 0 ? _o : cfg.storePhone) !== null && _p !== void 0 ? _p : null,
-                storeNotice: (_q = cfg.storeNotice) !== null && _q !== void 0 ? _q : null,
-                businessHours: (_r = cf.waimaiBusinessHours) !== null && _r !== void 0 ? _r : null,
+                deliveryMinutes: (_g = cfg.deliveryMinutes) !== null && _g !== void 0 ? _g : null,
+                minOrderAmount: (_h = cfg.minOrderAmount) !== null && _h !== void 0 ? _h : null,
+                deliveryFee: (_j = cfg.deliveryFee) !== null && _j !== void 0 ? _j : null,
+                storeAddress: (_l = (_k = pickup === null || pickup === void 0 ? void 0 : pickup.address) !== null && _k !== void 0 ? _k : cfg.storeAddress) !== null && _l !== void 0 ? _l : null,
+                storeLat: (pickup === null || pickup === void 0 ? void 0 : pickup.lat) != null ? Number(pickup.lat) : ((_m = cfg.storeLat) !== null && _m !== void 0 ? _m : null),
+                storeLng: (pickup === null || pickup === void 0 ? void 0 : pickup.lng) != null ? Number(pickup.lng) : ((_o = cfg.storeLng) !== null && _o !== void 0 ? _o : null),
+                storePhone: (_q = (_p = pickup === null || pickup === void 0 ? void 0 : pickup.phone) !== null && _p !== void 0 ? _p : cfg.storePhone) !== null && _q !== void 0 ? _q : null,
+                storeNotice: (_r = cfg.storeNotice) !== null && _r !== void 0 ? _r : null,
+                businessHours: (_s = cf.waimaiBusinessHours) !== null && _s !== void 0 ? _s : null,
                 // 营业状态（服务端按校园时区判定，与 C 端展示/下单闸门同口径）
-                openNow: (0, business_hours_1.isWithinBusinessHours)((_s = cf.waimaiBusinessHours) !== null && _s !== void 0 ? _s : null) && !cfg.paused && !closure,
+                openNow: (0, business_hours_1.isWithinBusinessHours)((_t = cf.waimaiBusinessHours) !== null && _t !== void 0 ? _t : null) && !cfg.paused && !closure,
                 closedToday: !!closure,
-                closureNote: (_t = closure === null || closure === void 0 ? void 0 : closure.note) !== null && _t !== void 0 ? _t : null,
-                errandBaseFee: (_u = cfg.errandBaseFee) !== null && _u !== void 0 ? _u : null,
-                freeShippingThreshold: (_v = cfg.freeShippingThreshold) !== null && _v !== void 0 ? _v : null,
+                closureNote: (_u = closure === null || closure === void 0 ? void 0 : closure.note) !== null && _u !== void 0 ? _u : null,
+                errandBaseFee: (_v = cfg.errandBaseFee) !== null && _v !== void 0 ? _v : null,
+                freeShippingThreshold: (_w = cfg.freeShippingThreshold) !== null && _w !== void 0 ? _w : null,
                 deliveryFeeTiers: cfg.deliveryFeeTiers ? JSON.stringify(cfg.deliveryFeeTiers) : null,
-                foodLicenseNo: (_w = cfg.foodLicenseNo) !== null && _w !== void 0 ? _w : null,
-                foodLicenseImage: (_x = cfg.foodLicenseImage) !== null && _x !== void 0 ? _x : null,
-                foodLicenseExpiry: (_y = cfg.foodLicenseExpiry) !== null && _y !== void 0 ? _y : null,
-                foodSafetyGrade: (_z = cfg.foodSafetyGrade) !== null && _z !== void 0 ? _z : null,
-                foodSafetyCommitmentImage: (_0 = cfg.foodSafetyCommitmentImage) !== null && _0 !== void 0 ? _0 : null,
-                kitchenLiveUrl: cfg.kitchenLiveEnabled ? (_1 = cfg.kitchenLiveUrl) !== null && _1 !== void 0 ? _1 : null : null,
-                kitchenLiveEnabled: (_2 = cfg.kitchenLiveEnabled) !== null && _2 !== void 0 ? _2 : false,
-                packingFeeEnabled: (_3 = cfg.packingFeeEnabled) !== null && _3 !== void 0 ? _3 : false,
+                foodLicenseNo: (_x = cfg.foodLicenseNo) !== null && _x !== void 0 ? _x : null,
+                foodLicenseImage: (_y = cfg.foodLicenseImage) !== null && _y !== void 0 ? _y : null,
+                foodLicenseExpiry: (_z = cfg.foodLicenseExpiry) !== null && _z !== void 0 ? _z : null,
+                foodSafetyGrade: (_0 = cfg.foodSafetyGrade) !== null && _0 !== void 0 ? _0 : null,
+                foodSafetyCommitmentImage: (_1 = cfg.foodSafetyCommitmentImage) !== null && _1 !== void 0 ? _1 : null,
+                kitchenLiveUrl: cfg.kitchenLiveEnabled ? (_2 = cfg.kitchenLiveUrl) !== null && _2 !== void 0 ? _2 : null : null,
+                kitchenLiveEnabled: (_3 = cfg.kitchenLiveEnabled) !== null && _3 !== void 0 ? _3 : false,
+                packingFeeEnabled: (_4 = cfg.packingFeeEnabled) !== null && _4 !== void 0 ? _4 : false,
                 packingFeeMode: (0, packing_fee_1.normalizePackingFeeMode)(cfg.packingFeeMode),
-                packingFeeAmount: (_4 = cfg.packingFeeAmount) !== null && _4 !== void 0 ? _4 : 0,
-                packingFeeCap: (_5 = cfg.packingFeeCap) !== null && _5 !== void 0 ? _5 : null,
-                packingFeeLabel: (_6 = cfg.packingFeeLabel) !== null && _6 !== void 0 ? _6 : null,
+                packingFeeAmount: (_5 = cfg.packingFeeAmount) !== null && _5 !== void 0 ? _5 : 0,
+                packingFeeCap: (_6 = cfg.packingFeeCap) !== null && _6 !== void 0 ? _6 : null,
+                packingFeeLabel: (_7 = cfg.packingFeeLabel) !== null && _7 !== void 0 ? _7 : null,
             });
         }
         return stores;

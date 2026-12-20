@@ -134,7 +134,8 @@ let HallShopResolver = class HallShopResolver {
         return this.rejectAssignment(ctx, orderId);
     }
     async rejectAssignment(ctx, orderId) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        // 拒单是在途履约（把已派给本人的单退回大厅），不因信用分不足被拒
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const order = await this.connection.getRepository(ctx, core_1.Order).findOne({ where: { id: orderId } });
         const cf = order === null || order === void 0 ? void 0 : order.customFields;
         if (!order || cf.deliveryStaffId !== String(rider.id) || cf.deliveryStatus !== 'assigned') {
@@ -148,13 +149,14 @@ let HallShopResolver = class HallShopResolver {
         return { backToHall: true };
     }
     async campusHall(ctx) {
-        // F4 收敛信息暴露面：大厅仅对已认证骑手开放（防匿名拉取全渠道单号/金额/楼栋）
-        await this.riderService.assertApprovedRider(ctx);
+        // F4 收敛信息暴露面：大厅仅对已认证骑手开放（防匿名拉取全渠道单号/金额/楼栋）。
+        // 低信用分骑手仍可查看大厅（只读），抢单入口另行校验「可接新单」资格。
+        await this.riderService.requireApprovedRider(ctx);
         return this.grab.hall(ctx);
     }
     /** F5 聚合大厅：一次带回全渠道 open 单（骑手端轮询从 N+1 请求降为 1 请求） */
     async campusHallAll(ctx) {
-        await this.riderService.assertApprovedRider(ctx);
+        await this.riderService.requireApprovedRider(ctx);
         return this.grab.hallAll(ctx);
     }
     /** 公开只读：选时段前预检余量 */
@@ -162,14 +164,15 @@ let HallShopResolver = class HallShopResolver {
         return this.config.slotsForShop(ctx);
     }
     /** 写 activeOrder 的配送目标（分区/楼栋/路线/时段）：需注册登录用户，游客会话拒绝 */
-    async campusSetDeliveryTarget(ctx, zoneId, buildingId, route, slotId) {
+    async campusSetDeliveryTarget(ctx, zoneId, buildingId, route, slotId, detail) {
         // 外卖业务要求注册用户购买：游客会话没有 activeUserId，直接拦截在结算写配送目标这一步
         if (!ctx.activeUserId)
             throw new core_1.UserInputError('外卖下单需先注册并登录');
-        return this.config.setDeliveryTarget(ctx, Number(zoneId), Number(buildingId), route, slotId);
+        // 校内地址传校区/楼栋（R1 两段）；校外地址都不传，只传 R3 单段直送 + 送达地址文本
+        return this.config.setDeliveryTarget(ctx, zoneId != null ? Number(zoneId) : null, buildingId != null ? Number(buildingId) : null, route, slotId, detail);
     }
     async myRiderEarnings(ctx, skip, take) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const safeSkip = Math.max(0, skip !== null && skip !== void 0 ? skip : 0);
         const safeTake = Math.min(Math.max(take !== null && take !== void 0 ? take : 20, 1), 200);
         return this.connection
@@ -238,12 +241,13 @@ __decorate([
     (0, graphql_1.Mutation)(),
     (0, core_1.Allow)(core_1.Permission.Owner),
     __param(0, (0, core_1.Ctx)()),
-    __param(1, (0, graphql_1.Args)('zoneId')),
-    __param(2, (0, graphql_1.Args)('buildingId')),
+    __param(1, (0, graphql_1.Args)({ name: 'zoneId', type: () => graphql_2.GraphQLID, nullable: true })),
+    __param(2, (0, graphql_1.Args)({ name: 'buildingId', type: () => graphql_2.GraphQLID, nullable: true })),
     __param(3, (0, graphql_1.Args)({ name: 'route', type: () => String, nullable: true })),
     __param(4, (0, graphql_1.Args)({ name: 'slotId', type: () => graphql_1.Int, nullable: true })),
+    __param(5, (0, graphql_1.Args)({ name: 'detail', type: () => String, nullable: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [core_1.RequestContext, Object, Object, String, Number]),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Object, String, Number, String]),
     __metadata("design:returntype", Promise)
 ], HallShopResolver.prototype, "campusSetDeliveryTarget", null);
 __decorate([

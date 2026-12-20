@@ -59,6 +59,10 @@ __decorate([
     __metadata("design:type", Object)
 ], CampusFulfillmentConfig.prototype, "deliveryMinutes", void 0);
 __decorate([
+    (0, typeorm_1.Column)({ type: 'int', default: 15 }),
+    __metadata("design:type", Number)
+], CampusFulfillmentConfig.prototype, "prepMinutes", void 0);
+__decorate([
     (0, typeorm_1.Column)({ type: 'int', nullable: true }),
     __metadata("design:type", Object)
 ], CampusFulfillmentConfig.prototype, "minOrderAmount", void 0);

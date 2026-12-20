@@ -19,6 +19,7 @@ export class CampusFulfillmentConfig extends VendureEntity {
     @Column({ type: 'int', default: 45 }) inProgressSlaMinutes: number; // T3 SLA 告警
     @Column({ type: 'varchar', nullable: true }) compensationCouponTemplateId: string; // T4 补偿券模板
     @Column({ type: 'int', nullable: true }) deliveryMinutes: number | null; // 配送时长（分钟）
+    @Column({ type: 'int', default: 15 }) prepMinutes: number; // 商家平均出餐时长（分钟）：未取货时计入 ETA
     @Column({ type: 'int', nullable: true }) minOrderAmount: number | null; // 起送价（分）
     @Column({ type: 'int', nullable: true }) deliveryFee: number | null; // 配送费（分，本期仅展示）
     @Column({ type: 'varchar', nullable: true }) storeAddress: string | null; // 自提地址

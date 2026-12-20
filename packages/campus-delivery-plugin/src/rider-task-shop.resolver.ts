@@ -6,6 +6,7 @@ import { HallService } from './hall.service';
 import { RiderTaskService } from './rider-task.service';
 import { OrderFulfillmentService } from './order-fulfillment.service';
 import { RelayReservationService } from './relay-reservation.service';
+import { RiderService } from './rider.service';
 
 @Resolver()
 export class RiderTaskShopResolver {
@@ -16,6 +17,7 @@ export class RiderTaskShopResolver {
         private hallGrab: HallGrabService,
         private relay: RelayReservationService,
         private fulfillment: OrderFulfillmentService,
+        private riderService: RiderService,
     ) {}
 
     /** 统一履约状态投影（P0）：状态机 + 时间线 + ETA + 骑手 + 行动标记，仅下单人本人可查 */
@@ -32,14 +34,16 @@ export class RiderTaskShopResolver {
         return this.relay.board(ctx);
     }
 
-    /** 自营任务池（骑手端自营入口）：跨营业渠道 owned_pool 单，未认证骑手被 assertApprovedRider 拒绝 */
+    /** 自营任务池（骑手端自营入口）：跨营业渠道 owned_pool 单。
+     * 只读入口：审核通过即可查看；接自营单（acceptOwned）才校验可接新单资格。 */
     @Query()
     @Allow(Permission.Authenticated)
     async campusOwnedPoolAll(@Ctx() ctx: RequestContext) {
+        await this.riderService.requireApprovedRider(ctx);
         return this.hallGrab.ownedPoolAll(ctx);
     }
 
-    /** 需登录骑手：service 内部 assertApprovedRider，未登录/未批准/信用分不足抛 ForbiddenError。 */
+    /** 需登录骑手：service 内部 requireApprovedRider（审核通过即可读任务），信用分不足不影响在途任务。 */
     @Query()
     @Allow(Permission.Authenticated)
     async campusMyTasks(@Ctx() ctx: RequestContext, @Args('status', { nullable: true }) status?: string) {

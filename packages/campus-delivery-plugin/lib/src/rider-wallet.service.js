@@ -34,7 +34,8 @@ let RiderWalletService = class RiderWalletService {
         return this.requestContextService.create({ apiType: 'admin' });
     }
     async myRiderWallet(ctx) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        // 钱包是已赚收入：只校验审核态，不因信用分不足而无法查看/提现
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const pc = await this.platformCtx();
         await this.settlePendingEarnings(pc, rider.id);
         const port = (0, coupon_plugin_1.getCouponBalancePort)();
@@ -85,7 +86,7 @@ let RiderWalletService = class RiderWalletService {
     }
     /** 余额流水（recharge-card BalanceTransaction，默认渠道本人倒序） */
     async riderBalanceHistory(ctx, skip, take) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const pc = await this.platformCtx();
         const safeSkip = Math.max(0, skip !== null && skip !== void 0 ? skip : 0);
         const safeTake = Math.min(Math.max(take !== null && take !== void 0 ? take : 20, 1), 200);
@@ -101,7 +102,7 @@ let RiderWalletService = class RiderWalletService {
     }
     /** 本人提现申请记录（平台级，倒序） */
     async riderWithdrawRequests(ctx, skip, take) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const pc = await this.platformCtx();
         const safeSkip = Math.max(0, skip !== null && skip !== void 0 ? skip : 0);
         const safeTake = Math.min(Math.max(take !== null && take !== void 0 ? take : 20, 1), 200);
@@ -117,7 +118,8 @@ let RiderWalletService = class RiderWalletService {
     /** 提现申请：校验骑手 + ≥¥10 + 无在途申请 + ≤可提现 → 扣款冻结 → PENDING 申请 */
     async riderWithdraw(ctx, input) {
         var _a, _b, _c, _d;
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        // 提现的是已完成配送的收入，不应被「暂停接新单」限制
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const amount = Math.floor(input.amount);
         if (!amount || amount < MIN_WITHDRAW_AMOUNT)
             throw new core_1.UserInputError('最低提现金额为 ¥10');

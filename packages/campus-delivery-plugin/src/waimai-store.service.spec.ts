@@ -63,6 +63,23 @@ describe('WaimaiStoreService.listStores', () => {
             packingFeeCap: null, packingFeeLabel: null,
         });
     });
+    it('空店铺不上首页：无已上架商品的渠道被过滤', async () => {
+        const env = makeEnv({
+            configs: [
+                { channelId: 31, paused: false, routesEnabled: ['R3'] },
+                { channelId: 32, paused: false, routesEnabled: ['R3'] },
+            ],
+            channels: [
+                { id: 31, code: 'empty-shop', customFields: { industryType: 'catering' } },
+                { id: 32, code: 'has-product-shop', customFields: { industryType: 'catering' } },
+            ],
+        });
+        (env.svc as any).connection.rawConnection.query = vi.fn().mockResolvedValue([
+            { channelId: 32, cnt: 3 },
+        ]);
+        const list = await env.svc.listStores({} as any);
+        expect(list.map((s: any) => s.channelId)).toEqual([32]);
+    });
     it('店铺名：shopName 为空/空白时兜底渠道 code，不出现空白店名', async () => {
         const env = makeEnv({
             configs: [

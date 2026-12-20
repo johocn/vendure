@@ -48,6 +48,12 @@ export class RiderCreditService {
         return next;
     }
 
+    /** 后台人工加减分（运营纠错/申诉补偿）：与自动加减分共用 adjust（原子读改写 + 流水），
+     *  流水 reason 统一加 manual: 前缀，便于审计区分人工与规则变动。返回调整后分数。 */
+    async manualAdjust(ctx: RequestContext, customerId: number, delta: number, reason: string) {
+        return this.adjust(ctx, customerId, delta, `manual:${reason}`);
+    }
+
     /** 骑手信用自动恢复：7 天没 timeout 扣分且 7 天内未恢复过的骑手 credit<100 时 +5 分。
      *  每轮 dispatch sweep 每 channel 扫一次，每轮最多恢复 RECOVERY_LIMIT 人防长事务。
      *  去重：同一骑手 7 天内最多恢复一次（否则 sweep 每分钟一轮会把信用分一路刷回 100）。

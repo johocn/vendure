@@ -403,6 +403,24 @@ export class WaimaiStoreService {
             const key = Number(s.channelId);
             if (!defaultStoreByChannel.has(key)) defaultStoreByChannel.set(key, s);
         }
+        // 空店铺不上首页：统计各渠道「已上架商品」数量（商品/变体均启用），0 商品的渠道不在 C 端列表暴露。
+        // 仅影响展示，admin 配置视图仍可见，便于补货后再自动出现。
+        const productCountByChannel = new Map<number, number>();
+        let productCountReady = false;
+        try {
+            const rows: Array<{ channelId: string | number; cnt: string | number }> = await this.connection.rawConnection.query(
+                `SELECT pc."channelId" AS "channelId", COUNT(pv.id) AS cnt
+                   FROM product_channels_channel pc
+                   JOIN product p ON p.id = pc."productId"
+                   JOIN product_variant pv ON pv."productId" = p.id
+                  WHERE p.enabled = true AND pv.enabled = true AND p."deletedAt" IS NULL
+                  GROUP BY pc."channelId"`,
+            );
+            for (const r of rows) productCountByChannel.set(Number(r.channelId), Number(r.cnt));
+            productCountReady = true;
+        } catch {
+            // 统计失败时不过滤，避免误伤整页店铺列表
+        }
         const stores: WaimaiStore[] = [];
         const now = Date.now();
         for (const ch of channels) {
@@ -416,6 +434,8 @@ export class WaimaiStoreService {
             // 仅过滤 C 端列表；listStoreConfigs（admin 配置视图）不过滤，避免管理员看不到已配履约的非餐饮渠道。
             // L2：未设置行业按餐饮处理（只有显式非餐饮才剔除）。
             if (!isCateringIndustry(cf)) continue;
+            // 空店铺过滤：无已上架商品的渠道不展示（避免用户进店看到「该分类暂无商品」）
+            if (productCountReady && (productCountByChannel.get(Number(ch.id)) ?? 0) <= 0) continue;
             // 营业日历（§70）：今日在休业名单中则整店休业（优先于营业时间判断）
             const closure = closedToday(safeClosureDates(cfg.closureDates, now), now);
             stores.push({

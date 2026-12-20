@@ -17,6 +17,7 @@ const typeorm_1 = require("typeorm");
 const campus_building_entity_1 = require("./campus-building.entity");
 const campus_fulfillment_config_entity_1 = require("./campus-fulfillment-config.entity");
 const campus_zone_entity_1 = require("./campus-zone.entity");
+const campus_school_entity_1 = require("./campus-school.entity");
 const delivery_slot_entity_1 = require("./delivery-slot.entity");
 const delivery_fee_tiers_1 = require("./delivery-fee-tiers");
 const closure_calendar_1 = require("./closure-calendar");
@@ -73,16 +74,109 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
     listZones(ctx) {
         return this.dataSource.getRepository(campus_zone_entity_1.CampusZone).find({ where: { channelId: ctx.channelId } });
     }
-    async createZone(ctx, name, fee) {
+    /** 学校列表（渠道隔离；C 端只读启用中的学校） */
+    listSchools(ctx, onlyEnabled = false) {
+        const where = { channelId: ctx.channelId };
+        if (onlyEnabled)
+            where.enabled = true;
+        return this.dataSource.getRepository(campus_school_entity_1.CampusSchool).find({ where, order: { sort: 'ASC', id: 'ASC' } });
+    }
+    async createSchool(ctx, name, region) {
+        const schoolName = String(name !== null && name !== void 0 ? name : '').trim();
+        if (!schoolName)
+            throw new core_1.UserInputError('学校名称不能为空');
+        const exists = await this.dataSource
+            .getRepository(campus_school_entity_1.CampusSchool)
+            .findOne({ where: { name: schoolName, channelId: ctx.channelId } });
+        if (exists)
+            throw new core_1.UserInputError('该学校已存在');
+        return this.dataSource.getRepository(campus_school_entity_1.CampusSchool).save({
+            name: schoolName,
+            channelId: ctx.channelId,
+            enabled: true,
+            sort: 0,
+            province: this.normalizeRegionText(region === null || region === void 0 ? void 0 : region.province),
+            city: this.normalizeRegionText(region === null || region === void 0 ? void 0 : region.city),
+            districts: this.normalizeRegionText(region === null || region === void 0 ? void 0 : region.districts),
+        });
+    }
+    /** 空串视为清空（null），避免「已配置但为空」与「未配置」两种状态混淆 */
+    normalizeRegionText(v) {
+        const s = String(v !== null && v !== void 0 ? v : '').trim();
+        if (!s)
+            return null;
+        // 区县允许多个：去重、去空，统一英文逗号
+        if (s.includes(',') || s.includes('，')) {
+            const parts = s.split(/[,，]/).map(x => x.trim()).filter(Boolean);
+            return parts.length ? Array.from(new Set(parts)).join(',') : null;
+        }
+        return s;
+    }
+    /** 学校改名/启停/排序/省市区（渠道隔离）；历史地址只存 schoolId，改名不影响已下单快照 */
+    async updateSchool(ctx, id, patch) {
+        var _a;
+        const repo = this.dataSource.getRepository(campus_school_entity_1.CampusSchool);
+        const school = await repo.findOne({ where: { id: id, channelId: ctx.channelId } });
+        if (!school)
+            throw new core_1.UserInputError('学校不存在');
+        if (patch.name !== undefined) {
+            const name = String((_a = patch.name) !== null && _a !== void 0 ? _a : '').trim();
+            if (!name)
+                throw new core_1.UserInputError('学校名称不能为空');
+            school.name = name;
+        }
+        if (patch.enabled !== undefined)
+            school.enabled = !!patch.enabled;
+        if (patch.sort !== undefined)
+            school.sort = Number(patch.sort) || 0;
+        if (patch.province !== undefined)
+            school.province = this.normalizeRegionText(patch.province);
+        if (patch.city !== undefined)
+            school.city = this.normalizeRegionText(patch.city);
+        if (patch.districts !== undefined)
+            school.districts = this.normalizeRegionText(patch.districts);
+        return repo.save(school);
+    }
+    /** 删除学校：仅当无校区引用时允许，避免楼栋/地址悬空 */
+    async deleteSchool(ctx, id) {
+        const repo = this.dataSource.getRepository(campus_school_entity_1.CampusSchool);
+        const school = await repo.findOne({ where: { id: id, channelId: ctx.channelId } });
+        if (!school)
+            throw new core_1.UserInputError('学校不存在');
+        const zones = await this.dataSource
+            .getRepository(campus_zone_entity_1.CampusZone)
+            .count({ where: { schoolId: id, channelId: ctx.channelId } });
+        if (zones > 0)
+            throw new core_1.UserInputError(`该学校下还有 ${zones} 个校区，请先删除校区`);
+        await repo.remove(school);
+        return true;
+    }
+    /** 分区（校区）挂到学校；历史分区可继续不挂学校（视为校外/未归属） */
+    async normalizeSchoolId(ctx, schoolId) {
+        if (schoolId == null || schoolId === '')
+            return null;
+        const school = await this.dataSource
+            .getRepository(campus_school_entity_1.CampusSchool)
+            .findOne({ where: { id: Number(schoolId), channelId: ctx.channelId } });
+        if (!school)
+            throw new core_1.UserInputError('学校不存在或不属于当前店铺');
+        return Number(school.id);
+    }
+    async createZone(ctx, name, fee, schoolId) {
         const zoneName = String(name !== null && name !== void 0 ? name : '').trim();
         if (!zoneName)
             throw new core_1.UserInputError('分区名称不能为空');
         const zoneFee = Number(fee);
         if (!Number.isInteger(zoneFee) || zoneFee < 0)
             throw new core_1.UserInputError('分区运费必须为非负整数（分）');
-        return this.dataSource.getRepository(campus_zone_entity_1.CampusZone).save({ name: zoneName, fee: zoneFee, channelId: ctx.channelId });
+        return this.dataSource.getRepository(campus_zone_entity_1.CampusZone).save({
+            name: zoneName,
+            fee: zoneFee,
+            channelId: ctx.channelId,
+            schoolId: await this.normalizeSchoolId(ctx, schoolId),
+        });
     }
-    /** 分区改名/改运费（渠道隔离）；分区名被历史订单快照引用，仅改当前配置不影响已下单 */
+    /** 分区改名/改运费/改归属学校（渠道隔离）；分区名被历史订单快照引用，仅改当前配置不影响已下单 */
     async updateZone(ctx, id, patch) {
         const repo = this.dataSource.getRepository(campus_zone_entity_1.CampusZone);
         const zone = await repo.findOne({ where: { id: id, channelId: ctx.channelId } });
@@ -99,6 +193,9 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
             if (!Number.isInteger(fee) || fee < 0)
                 throw new core_1.UserInputError('分区运费必须为非负整数（分）');
             zone.fee = fee;
+        }
+        if (patch.schoolId !== undefined) {
+            zone.schoolId = (await this.normalizeSchoolId(ctx, patch.schoolId));
         }
         return repo.save(zone);
     }
@@ -135,7 +232,8 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
         const row = await this.dataSource.getRepository(campus_building_entity_1.CampusBuilding).findOne({ where: { id: Number(id) } });
         return (_a = row === null || row === void 0 ? void 0 : row.name) !== null && _a !== void 0 ? _a : null;
     }
-    async createBuilding(ctx, name, zoneId, detail, lat, lng) {
+    async createBuilding(ctx, name, zoneId, detail, lat, lng, standard) {
+        var _a, _b, _c, _d;
         const buildingName = String(name !== null && name !== void 0 ? name : '').trim();
         if (!buildingName)
             throw new core_1.UserInputError('楼栋名称不能为空');
@@ -151,12 +249,16 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
             detail: (detail === null || detail === void 0 ? void 0 : detail.trim()) || null,
             lat: normalizeCoord(lat, 'lat'),
             lng: normalizeCoord(lng, 'lng'),
+            province: ((_a = standard === null || standard === void 0 ? void 0 : standard.province) === null || _a === void 0 ? void 0 : _a.trim()) || null,
+            city: ((_b = standard === null || standard === void 0 ? void 0 : standard.city) === null || _b === void 0 ? void 0 : _b.trim()) || null,
+            district: ((_c = standard === null || standard === void 0 ? void 0 : standard.district) === null || _c === void 0 ? void 0 : _c.trim()) || null,
+            address: ((_d = standard === null || standard === void 0 ? void 0 : standard.address) === null || _d === void 0 ? void 0 : _d.trim()) || null,
             channelId: ctx.channelId,
         });
     }
     /** 楼栋信息/坐标维护（骑手跟踪页目标点）；仅更新传入字段 */
     async updateBuilding(ctx, id, patch) {
-        var _a;
+        var _a, _b, _c, _d, _e;
         const repo = this.dataSource.getRepository(campus_building_entity_1.CampusBuilding);
         // 渠道过滤：不允许跨店铺改别家楼栋
         const building = await repo.findOne({ where: { id: id, channelId: ctx.channelId } });
@@ -174,6 +276,14 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
             building.lat = normalizeCoord(patch.lat, 'lat');
         if (patch.lng !== undefined)
             building.lng = normalizeCoord(patch.lng, 'lng');
+        if (patch.province !== undefined)
+            building.province = ((_b = patch.province) !== null && _b !== void 0 ? _b : '').trim() || null;
+        if (patch.city !== undefined)
+            building.city = ((_c = patch.city) !== null && _c !== void 0 ? _c : '').trim() || null;
+        if (patch.district !== undefined)
+            building.district = ((_d = patch.district) !== null && _d !== void 0 ? _d : '').trim() || null;
+        if (patch.address !== undefined)
+            building.address = ((_e = patch.address) !== null && _e !== void 0 ? _e : '').trim() || null;
         return repo.save(building);
     }
     async getConfig(ctx) {
@@ -481,22 +591,32 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
             .filter(s => s.remaining > 0);
     }
     /** C 端选楼/选区/选路线/选时段写入 activeOrder。
-     * route/slot 可选（向后兼容 plan2 旧调用形态）；route 为 R1/R2/R3；R2 的到校确认走 r2-mark 链路。 */
-    async setDeliveryTarget(ctx, zoneId, buildingId, route, slotId) {
+     * route/slot 可选（向后兼容 plan2 旧调用形态）；route 为 R1/R2/R3；R2 的到校确认走 r2-mark 链路。
+     * 校内地址传 zoneId+buildingId（走 R1 两段）；校外地址两者都不传、只传 R3（单段直送），
+     * 此时 campusZone/buildingId 落空，运费由 calculator 兜底渠道首个分区出价。 */
+    async setDeliveryTarget(ctx, zoneId, buildingId, route, slotId, detail) {
         var _a, _b;
-        const zone = await this.dataSource.getRepository(campus_zone_entity_1.CampusZone).findOne({ where: { id: zoneId } });
-        if (!zone)
+        const zone = zoneId != null
+            ? await this.dataSource.getRepository(campus_zone_entity_1.CampusZone).findOne({ where: { id: zoneId } })
+            : null;
+        if (zoneId != null && !zone)
             throw new core_1.UserInputError('分区不存在');
         // 跨店守卫：只能选本渠道分区/楼栋
-        if (Number(zone.channelId) !== Number(ctx.channelId))
+        if (zone && Number(zone.channelId) !== Number(ctx.channelId))
             throw new core_1.UserInputError('分区不属于当前店铺');
-        const building = await this.dataSource
-            .getRepository(campus_building_entity_1.CampusBuilding)
-            .findOne({ where: { id: buildingId } });
-        if (!building)
+        const building = buildingId != null
+            ? await this.dataSource.getRepository(campus_building_entity_1.CampusBuilding).findOne({ where: { id: buildingId } })
+            : null;
+        if (buildingId != null && !building)
             throw new core_1.UserInputError('宿舍楼不存在');
-        if (Number(building.zoneId) !== Number(zone.id) || Number(building.channelId) !== Number(ctx.channelId)) {
-            throw new core_1.UserInputError('楼栋不属于所选分区');
+        if (building) {
+            if (!zone || Number(building.zoneId) !== Number(zone.id) || Number(building.channelId) !== Number(ctx.channelId)) {
+                throw new core_1.UserInputError('楼栋不属于所选分区');
+            }
+        }
+        // 校内两段接力必须落到具体校区/楼栋；校外单段（R3）允许不带校区/楼栋
+        if ((route === 'R1' || route === 'R2') && (!zone || !building)) {
+            throw new core_1.UserInputError('请先选择校区与楼栋');
         }
         // R2 与 R1/R3 同走 zone/building 写入（R2 原单收宿舍楼信息供接力预填）；R4 不经骑手不落此链路
         if (route && !['R1', 'R2', 'R3'].includes(route))
@@ -539,9 +659,14 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
             }
         }
         const fields = {
-            buildingId: String(buildingId),
-            campusZone: zone.name,
+            buildingId: building ? String(building.id) : null,
+            campusZone: zone ? zone.name : null,
         };
+        // 校外单段：把标准地址文本落到 deliveryDetail，骑手端导航/详情即便没有楼栋也能看到送达点
+        if (detail !== undefined) {
+            const text = String(detail !== null && detail !== void 0 ? detail : '').trim();
+            fields.deliveryDetail = text || null;
+        }
         if (route)
             fields.fulfillmentRoute = route;
         if (slotId != null) {
@@ -550,7 +675,7 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
                 throw new core_1.UserInputError('时段不可用');
             }
             // 分区专属时段只能选对应分区（null=全分区通用）
-            if (slot.zoneId != null && Number(slot.zoneId) !== Number(zone.id)) {
+            if (slot.zoneId != null && (!zone || Number(slot.zoneId) !== Number(zone.id))) {
                 throw new core_1.UserInputError('该时段不属于所选分区');
             }
             const now = new Date();
@@ -611,6 +736,7 @@ CampusConfigService.WRITABLE_FIELDS = new Set([
     'notifyTemplatePaymentPending', 'notifyTemplateCancelled', 'notifyTemplateAfterSales',
     'notifyTemplateAddressChanged', 'h5BaseUrl', 'printMode', 'routeFirstLeg', 'handoverPoints',
     'providerShopNo', 'merchantAcceptMinutes', 'externalPushTimeoutMinutes', 'externalFallbackMinutes',
+    'prepMinutes',
     'storeLat', 'storeLng', 'dynamicPricing', 'shiftCheckEnabled', 'blacklistAutoCancelCount',
     // P3-1 骑手动态激励（高峰/预约兑现/冲单奖）
     'riderIncentive',
@@ -630,6 +756,7 @@ CampusConfigService.INT_RANGES = {
     externalPushTimeoutMinutes: [1, 240],
     externalFallbackMinutes: [1, 240],
     deliveryMinutes: [1, 240],
+    prepMinutes: [1, 120],
     minOrderAmount: [0, 10000000],
     deliveryFee: [0, 10000000],
     errandBaseFee: [0, 10000000],

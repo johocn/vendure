@@ -57,6 +57,10 @@ export declare class OrderFulfillmentService {
     /** 承诺送达时间：支付时固化的 promisedAt 优先，否则按下单时间 + 渠道配送时长兜底 */
     private resolvePromisedAt;
     private resolveDeliveryMinutes;
-    /** ETA：配送中优先骑手实时估算，否则用承诺时间推算剩余/超时 */
+    /** 商家平均出餐时长（渠道配置，缺省 15 分钟） */
+    private resolvePrepMinutes;
+    /** 未取货且已记录商家接单时间时，把剩余出餐时间并入 ETA；跑腿单不计算出餐 */
+    private prepWaitMinutes;
+    /** ETA：配送中优先骑手实时估算（未取货叠加剩余出餐时间），否则用承诺时间推算剩余/超时 */
     private resolveEta;
 }

@@ -11,7 +11,7 @@ export declare class RiderShopResolver {
     private connection;
     constructor(riderService: RiderService, configService: CampusConfigService, capacity: CapacityService, wallet: RiderWalletService, connection: TransactionalConnection);
     /** 需登录：service 内部校验当前顾客，未登录抛 ForbiddenError。 */
-    applyRider(ctx: RequestContext, realName: string, studentNo: string, campus: string, idImg?: string, healthCertImg?: string): Promise<{
+    applyRider(ctx: RequestContext, realName: string, studentNo: string, campus: string, idImg?: string, studentCardImg?: string, healthCertImg?: string): Promise<{
         status: string;
     }>;
     myRiderProfile(ctx: RequestContext): Promise<{
@@ -21,6 +21,11 @@ export declare class RiderShopResolver {
         riderStudentNo: any;
         riderCampus: any;
         riderCredit: any;
+        riderRoles: string[];
+        riderIdImg: any;
+        riderStudentCardImg: any;
+        riderHealthCertImg: any;
+        riderHasInsurance: boolean;
         compliance: import("./rider-compliance").RiderComplianceResult;
         riderHealthCertExpiry: any;
         riderInsuranceExpiry: any;
@@ -58,5 +63,7 @@ export declare class RiderShopResolver {
         id: any;
         name: string;
     }[]>;
+    /** 公开只读：C 端地址选择学校（学校 → 校区(campusZones.schoolId) → 楼栋） */
+    campusSchools(ctx: RequestContext): Promise<import("./campus-school.entity").CampusSchool[]>;
     campusBuildings(ctx: RequestContext, zoneId?: ID): Promise<any[]>;
 }

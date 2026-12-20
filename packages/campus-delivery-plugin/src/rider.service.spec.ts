@@ -1,6 +1,7 @@
 // 纯逻辑单测：覆盖 assertApprovedRider 三个断言分支（非骑手/待审拒、低信用分拒）
 import { describe, expect, it, vi } from 'vitest';
 import { RiderService } from './rider.service';
+import { RiderCreditService } from './rider-credit.service';
 
 /** 骑手在线会话服务桩：上下线会调用 touchSession，单测只验证心跳写库 */
 const riderOpsStub = () => ({ touchSession: vi.fn().mockResolvedValue(undefined) }) as any;
@@ -16,6 +17,56 @@ describe('RiderService.assertApprovedRider', () => {
         expect(make({ riderStatus: 'approved', riderCredit: 100 })).resolves.toBeTruthy());
     it('pending 拒绝', async () => expect(make({ riderStatus: 'pending', riderCredit: 100 })).rejects.toThrow());
     it('信用分低于 60 拒绝', async () => expect(make({ riderStatus: 'approved', riderCredit: 59 })).rejects.toThrow());
+});
+
+// 资格拆分：信用分/合规只影响「接新单」，在途履约（任务/导航/联系/送达）只校验审核态
+describe('RiderService 资格拆分（在途履约 vs 接新单）', () => {
+    const make = (cf: any) => new RiderService({} as any, {
+        findOneByUserId: vi.fn().mockResolvedValue({ id: 1, customFields: cf }),
+    } as any, riderOpsStub());
+
+    it('低信用分仍可通过 requireApprovedRider（在途任务/导航/送达可用）', async () => {
+        const svc = make({ riderStatus: 'approved', riderCredit: 45 });
+        await expect(svc.requireApprovedRider({ channelId: 1, activeUserId: 1 } as any)).resolves.toBeTruthy();
+    });
+
+    it('低信用分调用 assertApprovedRider → 明确提示当前分与阈值', async () => {
+        const svc = make({ riderStatus: 'approved', riderCredit: 45 });
+        await expect(svc.assertApprovedRider({ channelId: 1, activeUserId: 1 } as any))
+            .rejects.toThrow('当前信用分 45，低于 60');
+    });
+
+    it('未过审时两个守卫都拒绝', async () => {
+        const svc = make({ riderStatus: 'pending', riderCredit: 100 });
+        await expect(svc.requireApprovedRider({ channelId: 1, activeUserId: 1 } as any)).rejects.toThrow();
+        await expect(svc.assertApprovedRider({ channelId: 1, activeUserId: 1 } as any)).rejects.toThrow();
+    });
+
+    it('低信用分不能上线接新单（下线不受限）', async () => {
+        const update = vi.fn().mockResolvedValue({});
+        const svc = new RiderService(
+            { getRepository: vi.fn().mockReturnValue({ update }) } as any,
+            { findOneByUserId: vi.fn().mockResolvedValue({ id: 1, customFields: { riderStatus: 'approved', riderCredit: 45 } }) } as any,
+            riderOpsStub(),
+        );
+        await expect(svc.setOnline({ channelId: 1, activeUserId: 1 } as any, true)).rejects.toThrow('暂不能上线');
+        expect(update).not.toHaveBeenCalled();
+        await expect(svc.setOnline({ channelId: 1, activeUserId: 1 } as any, false)).resolves.toEqual({ online: false });
+    });
+});
+
+// 后台人工调分：复用 adjust（原子读改写 + 流水），流水 reason 带 manual: 前缀便于审计
+describe('RiderCreditService.manualAdjust', () => {
+    it('写 manual:<理由> 流水并返回最新分', async () => {
+        const query = vi.fn().mockResolvedValue([{ credit: 100 }]);
+        const save = vi.fn().mockResolvedValue({});
+        const svc = new RiderCreditService({
+            rawConnection: { query },
+            getRepository: vi.fn().mockReturnValue({ save }),
+        } as any);
+        await expect(svc.manualAdjust({ channelId: 1 } as any, 4, 55, '申诉补偿')).resolves.toBe(100);
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ reason: 'manual:申诉补偿', delta: 55 }));
+    });
 });
 
 // 上下线开关：未过审账号不得写心跳（避免污染在线运力口径）
@@ -64,7 +115,8 @@ describe('RiderService.applyRider 状态保护', () => {
         );
         return { svc, update };
     };
-    const input = { realName: '张三', studentNo: '2024001', campus: '本部' };
+    // 三证（身份证/学生证/健康证）至少上传一张，成功路径需携带
+    const input = { realName: '张三', studentNo: '2024001', campus: '本部', idImg: 'https://cdn.example.com/id.jpg' };
 
     it('首次申请（none）→ pending', async () => {
         const { svc, update } = make('none');
@@ -131,10 +183,32 @@ describe('RiderService.applyRider 入参校验 / setRiderStatus（P3）', () => 
                 realName: '张三', studentNo: '2024001', campus: '本部', idImg: 'x'.repeat(501),
             }),
         ).rejects.toThrow('证件图片地址不合法');
-        await svc.applyRider({ channelId: 1, activeUserId: 1 } as any, { realName: ' 张三 ', studentNo: ' 2024001 ', campus: ' 本部 ' });
+        await svc.applyRider({ channelId: 1, activeUserId: 1 } as any, { realName: ' 张三 ', studentNo: ' 2024001 ', campus: ' 本部 ', idImg: 'https://cdn.example.com/id.jpg' });
         expect(update).toHaveBeenCalledWith(1, {
-            customFields: expect.objectContaining({ riderRealName: '张三', riderStudentNo: '2024001', riderCampus: '本部', riderIdImg: null }),
+            customFields: expect.objectContaining({ riderRealName: '张三', riderStudentNo: '2024001', riderCampus: '本部', riderIdImg: 'https://cdn.example.com/id.jpg' }),
         });
+        // 三证至少一张：全部缺图拒绝
+        await expect(
+            svc.applyRider({ channelId: 1, activeUserId: 1 } as any, { realName: '张三', studentNo: '2024001', campus: '本部' }),
+        ).rejects.toThrow('请至少上传一张证件图片');
+        // 仅学生证也可提交，并落库 studentCardImg
+        await svc.applyRider({ channelId: 1, activeUserId: 1 } as any, {
+            realName: '张三', studentNo: '2024001', campus: '本部', studentCardImg: 'https://cdn.example.com/student.jpg',
+        });
+        expect(update).toHaveBeenLastCalledWith(1, {
+            customFields: expect.objectContaining({ riderStudentCardImg: 'https://cdn.example.com/student.jpg' }),
+        });
+    });
+
+    it('setRiderRoles 仅接受 owned/campus，去重后 CSV 落库；空数组清空', async () => {
+        const { svc, update } = make('approved');
+        await expect(svc.setRiderRoles({ channelId: 1 } as any, 1, ['boss'])).rejects.toThrow('骑手角色不合法');
+        expect(update).not.toHaveBeenCalled();
+        await expect(svc.setRiderRoles({ channelId: 1 } as any, 1, ['owned', 'campus', 'owned']))
+            .resolves.toEqual({ customerId: '1', roles: ['owned', 'campus'] });
+        expect(update).toHaveBeenLastCalledWith(1, { customFields: { riderRoles: 'owned,campus' } });
+        await svc.setRiderRoles({ channelId: 1 } as any, 1, []);
+        expect(update).toHaveBeenLastCalledWith(1, { customFields: { riderRoles: null } });
     });
 
     it('setRiderStatus 非白名单状态 → 拒绝', async () => {

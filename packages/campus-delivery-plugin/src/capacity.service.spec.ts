@@ -15,7 +15,7 @@ describe('CapacityService', () => {
         const configRepo = { findOne: vi.fn().mockResolvedValue(cfg) };
         const conn = { getRepository: vi.fn((_ctx: any, ent: any) =>
             (ent as any).name === 'CampusFulfillmentConfig' ? configRepo : customerRepo) } as any;
-        const riderService = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) } as any;
+        const riderService = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }), requireApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) } as any;
         const riderOps = { heartbeatSession: vi.fn().mockResolvedValue(undefined), touchSession: vi.fn().mockResolvedValue(undefined) } as any;
         return { svc: new CapacityService(conn, riderService, riderOps), customerRepo, configRepo, riderService };
     };

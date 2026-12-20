@@ -30,6 +30,8 @@ export interface RiderCompliancePatch {
     healthCertExpiry?: string | null;
     insuranceNo?: string | null;
     insuranceExpiry?: string | null;
+    /** 是否有保险（后台勾选）：与单号/到期日独立，true/false 都会落库 */
+    insuranceHas?: boolean | null;
     backgroundCheck?: string | null;
 }
 export declare const MAX_COMPLIANCE_TEXT = 128;

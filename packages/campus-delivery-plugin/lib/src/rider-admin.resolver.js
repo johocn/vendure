@@ -17,11 +17,13 @@ const graphql_1 = require("@nestjs/graphql");
 const core_1 = require("@vendure/core");
 const rider_service_1 = require("./rider.service");
 const permissions_1 = require("./permissions");
+const rider_credit_service_1 = require("./rider-credit.service");
 const rider_wallet_service_1 = require("./rider-wallet.service");
 let RiderAdminResolver = class RiderAdminResolver {
-    constructor(riderService, wallet) {
+    constructor(riderService, wallet, credit) {
         this.riderService = riderService;
         this.wallet = wallet;
+        this.credit = credit;
     }
     /** 骑手入驻申请列表（F8 分页：返回 { items, total }） */
     async riderApplications(ctx, status, skip, take) {
@@ -40,9 +42,30 @@ let RiderAdminResolver = class RiderAdminResolver {
     async campusSetRiderStation(ctx, customerId, point) {
         return this.riderService.setStationPoint(ctx, Number(customerId), point);
     }
+    /** 骑手角色（后台选定，可多选）：owned=邻达帮骑手、campus=拾光传信者；空数组清除 */
+    async campusSetRiderRoles(ctx, customerId, roles) {
+        return this.riderService.setRiderRoles(ctx, Number(customerId), roles !== null && roles !== void 0 ? roles : []);
+    }
     /** P2-5 骑手合规：登记/更新健康证、保险、背调，返回最新合规判定 */
     async campusUpdateRiderCompliance(ctx, customerId, input) {
         return this.riderService.updateCompliance(ctx, Number(customerId), input);
+    }
+    /** 人工调整骑手信用分（运营纠错 / 申诉补偿）：delta 可正可负，绝对值 ≤100，理由必填并落流水。
+     *  调整只影响「能否接新单」，在途单的配送/导航/联系顾客不受影响。 */
+    async campusAdjustRiderCredit(ctx, customerId, delta, reason) {
+        const value = Math.trunc(Number(delta));
+        if (!Number.isFinite(value) || value === 0 || Math.abs(value) > 100) {
+            throw new core_1.UserInputError('调整分值需为 -100~100 之间的非零整数');
+        }
+        const text = String(reason !== null && reason !== void 0 ? reason : '').trim();
+        if (!text)
+            throw new core_1.UserInputError('请填写调整理由');
+        if (text.length > 60)
+            throw new core_1.UserInputError('调整理由不能超过 60 字');
+        // 与审核/停用同口径的渠道隔离（平台超管不受限）
+        await this.riderService.assertCustomerInChannel(ctx, Number(customerId));
+        const credit = await this.credit.manualAdjust(ctx, Number(customerId), value, text);
+        return { customerId: String(customerId), credit, delta: value };
     }
     /** 骑手提现申请列表（status=ALL/PENDING/PAID/REJECTED）。
      * 钱包为平台级（余额跨渠道汇总），列表按设计不限定店铺渠道；审核权限 CampusAuditRider。 */
@@ -110,11 +133,32 @@ __decorate([
     (0, core_1.Allow)(permissions_1.CampusPermissions.CampusAuditRider),
     __param(0, (0, core_1.Ctx)()),
     __param(1, (0, graphql_1.Args)('customerId')),
+    __param(2, (0, graphql_1.Args)('roles', { type: () => [String] })),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Array]),
+    __metadata("design:returntype", Promise)
+], RiderAdminResolver.prototype, "campusSetRiderRoles", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusAuditRider),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('customerId')),
     __param(2, (0, graphql_1.Args)('input')),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [core_1.RequestContext, Object, Object]),
     __metadata("design:returntype", Promise)
 ], RiderAdminResolver.prototype, "campusUpdateRiderCompliance", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusAuditRider),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('customerId')),
+    __param(2, (0, graphql_1.Args)('delta', { type: () => graphql_1.Int })),
+    __param(3, (0, graphql_1.Args)('reason')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Number, String]),
+    __metadata("design:returntype", Promise)
+], RiderAdminResolver.prototype, "campusAdjustRiderCredit", null);
 __decorate([
     (0, graphql_1.Query)(),
     (0, core_1.Allow)(permissions_1.CampusPermissions.CampusAuditRider),
@@ -161,6 +205,7 @@ __decorate([
 exports.RiderAdminResolver = RiderAdminResolver = __decorate([
     (0, graphql_1.Resolver)(),
     __metadata("design:paramtypes", [rider_service_1.RiderService,
-        rider_wallet_service_1.RiderWalletService])
+        rider_wallet_service_1.RiderWalletService,
+        rider_credit_service_1.RiderCreditService])
 ], RiderAdminResolver);
 //# sourceMappingURL=rider-admin.resolver.js.map

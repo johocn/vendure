@@ -58,9 +58,9 @@ export function evaluateRiderCompliance(cf: Record<string, any> | null | undefin
         ? 'missing'
         : expiryStatus(healthExpiry, now);
 
-    // 保险
+    // 保险：后台「是否有保险」布尔与保险单号任一成立即视为已登记
     const insuranceExpiry = toDate(f.riderInsuranceExpiry);
-    const hasInsurance = !!String(f.riderInsuranceNo ?? '').trim();
+    const hasInsurance = f.riderHasInsurance === true || !!String(f.riderInsuranceNo ?? '').trim();
     const insuranceStatus: RiderComplianceStatus = !hasInsurance
         ? 'missing'
         : expiryStatus(insuranceExpiry, now);
@@ -92,6 +92,8 @@ export interface RiderCompliancePatch {
     healthCertExpiry?: string | null;
     insuranceNo?: string | null;
     insuranceExpiry?: string | null;
+    /** 是否有保险（后台勾选）：与单号/到期日独立，true/false 都会落库 */
+    insuranceHas?: boolean | null;
     backgroundCheck?: string | null;
 }
 
@@ -119,6 +121,7 @@ export function normalizeCompliancePatch(input: RiderCompliancePatch): Record<st
     if ('healthCertExpiry' in input) out.riderHealthCertExpiry = date(input.healthCertExpiry);
     if ('insuranceNo' in input) out.riderInsuranceNo = text(input.insuranceNo);
     if ('insuranceExpiry' in input) out.riderInsuranceExpiry = date(input.insuranceExpiry);
+    if ('insuranceHas' in input) out.riderHasInsurance = input.insuranceHas === true;
     if ('backgroundCheck' in input) {
         const raw = String(input.backgroundCheck ?? 'none');
         if (!(RIDER_BACKGROUND_CHECK_STATES as readonly string[]).includes(raw)) {

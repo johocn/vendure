@@ -25,6 +25,7 @@ const campus_fulfillment_config_entity_1 = require("./campus-fulfillment-config.
 const campus_merchant_store_entity_1 = require("./campus-merchant-store.entity");
 const campus_merchant_store_service_1 = require("./campus-merchant-store.service");
 const campus_zone_entity_1 = require("./campus-zone.entity");
+const campus_school_entity_1 = require("./campus-school.entity");
 const custom_fields_1 = require("./custom-fields");
 const delivery_slot_entity_1 = require("./delivery-slot.entity");
 const order_gate_process_1 = require("./order-gate.process");
@@ -60,6 +61,7 @@ const p15_support_ticket_after_sales_1 = require("./migrations/p15-support-ticke
 const p16_merchant_urge_ack_1 = require("./migrations/p16-merchant-urge-ack");
 const p23_daily_push_1 = require("./migrations/p23-daily-push");
 const p119_daily_push_fail_1 = require("./migrations/p119-daily-push-fail");
+const p24_fulfillment_eta_1 = require("./migrations/p24-fulfillment-eta");
 const auto_accept_job_1 = require("./auto-accept.job");
 const daily_report_push_job_1 = require("./daily-report-push.job");
 const p12_daily_limit_1 = require("./migrations/p12-daily-limit");
@@ -207,6 +209,11 @@ const p51_handover_evidence_1 = require("./migrations/p51-handover-evidence");
 const p52_relay_staffing_1 = require("./migrations/p52-relay-staffing");
 const p53_rider_incentive_1 = require("./migrations/p53-rider-incentive");
 const p54_handover_photos_order_review_1 = require("./migrations/p54-handover-photos-order-review");
+const p55_standard_address_1 = require("./migrations/p55-standard-address");
+const p56_school_hierarchy_1 = require("./migrations/p56-school-hierarchy");
+const p57_school_region_1 = require("./migrations/p57-school-region");
+const p58_rider_apply_channel_1 = require("./migrations/p58-rider-apply-channel");
+const p59_rider_certs_insurance_1 = require("./migrations/p59-rider-certs-insurance");
 const backfill_channel_econ_fields_1 = require("./migrations/backfill-channel-econ-fields");
 const order_review_entity_1 = require("./order-review.entity");
 const order_review_service_1 = require("./order-review.service");
@@ -439,7 +446,7 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin;
 exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
     (0, core_1.VendurePlugin)({
         imports: [core_1.PluginCommonModule],
-        entities: [campus_zone_entity_1.CampusZone, campus_building_entity_1.CampusBuilding, rider_earning_entity_1.RiderEarning, campus_fulfillment_config_entity_1.CampusFulfillmentConfig, campus_merchant_store_entity_1.CampusMerchantStore, delivery_slot_entity_1.DeliverySlot, rider_credit_log_entity_1.RiderCreditLog, rider_withdrawal_entity_1.RiderWithdrawalRequest, payment_timeout_entity_1.PaymentTimeoutTask, campus_address_change_entity_1.CampusAddressChange, support_entities_1.CampusSupportTicket, support_entities_1.CampusRiderAppeal, support_entities_1.CampusBlacklist, chat_entities_1.CampusChatConversation, chat_entities_1.CampusChatMessage, rider_ops_entities_1.CampusRiderShift, rider_ops_entities_1.CampusRiderSession, rider_ops_entities_1.CampusRiderReview, campus_rider_location_entity_1.CampusRiderLocation, campus_print_job_entity_1.CampusPrintJob, campus_ad_entity_1.CampusAdCampaign, campus_locker_entity_1.CampusLockerStation, telemetry_entities_1.CampusTrackEvent, telemetry_entities_1.CampusErrorReport, compensation_task_entity_1.CampusCompensationTask, cod_receipt_entities_1.CampusCodReceipt, cod_receipt_entities_1.CampusCodRefundLink, order_review_entity_1.CampusOrderReview],
+        entities: [campus_school_entity_1.CampusSchool, campus_zone_entity_1.CampusZone, campus_building_entity_1.CampusBuilding, rider_earning_entity_1.RiderEarning, campus_fulfillment_config_entity_1.CampusFulfillmentConfig, campus_merchant_store_entity_1.CampusMerchantStore, delivery_slot_entity_1.DeliverySlot, rider_credit_log_entity_1.RiderCreditLog, rider_withdrawal_entity_1.RiderWithdrawalRequest, payment_timeout_entity_1.PaymentTimeoutTask, campus_address_change_entity_1.CampusAddressChange, support_entities_1.CampusSupportTicket, support_entities_1.CampusRiderAppeal, support_entities_1.CampusBlacklist, chat_entities_1.CampusChatConversation, chat_entities_1.CampusChatMessage, rider_ops_entities_1.CampusRiderShift, rider_ops_entities_1.CampusRiderSession, rider_ops_entities_1.CampusRiderReview, campus_rider_location_entity_1.CampusRiderLocation, campus_print_job_entity_1.CampusPrintJob, campus_ad_entity_1.CampusAdCampaign, campus_locker_entity_1.CampusLockerStation, telemetry_entities_1.CampusTrackEvent, telemetry_entities_1.CampusErrorReport, compensation_task_entity_1.CampusCompensationTask, cod_receipt_entities_1.CampusCodReceipt, cod_receipt_entities_1.CampusCodRefundLink, order_review_entity_1.CampusOrderReview],
         providers: [
             create_campus_tables_1.CreateCampusTablesMigration,
             add_route_delivery_config_1.AddRouteDeliveryConfigMigration,
@@ -503,6 +510,11 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
             p52_relay_staffing_1.P52RelayStaffingMigration,
             p53_rider_incentive_1.P53RiderIncentiveMigration,
             p54_handover_photos_order_review_1.P54HandoverPhotosOrderReviewMigration,
+            p55_standard_address_1.P55StandardAddressMigration,
+            p56_school_hierarchy_1.P56SchoolHierarchyMigration,
+            p57_school_region_1.P57SchoolRegionMigration,
+            p58_rider_apply_channel_1.P58RiderApplyChannelMigration,
+            p59_rider_certs_insurance_1.P59RiderCertsInsuranceMigration,
             backfill_channel_econ_fields_1.BackfillChannelEconFields,
             order_review_service_1.OrderReviewService,
             campus_merchant_store_service_1.CampusMerchantStoreService,
@@ -525,6 +537,7 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
             p16_merchant_urge_ack_1.P16MerchantUrgeAckMigration,
             p23_daily_push_1.P23DailyPushMigration,
             p119_daily_push_fail_1.P119DailyPushFailMigration,
+            p24_fulfillment_eta_1.P24FulfillmentEtaMigration,
             auto_accept_job_1.AutoAcceptJob,
             daily_report_push_job_1.DailyReportPushJob,
             soldout_auto_restore_job_1.SoldOutAutoRestoreJob,
@@ -601,6 +614,22 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     name: String!
                     fee: Int!
                     channelId: ID!
+                    """所属学校（campus_school.id）；null=历史分区，未挂学校"""
+                    schoolId: ID
+                }
+
+                type CampusSchool {
+                    id: ID!
+                    name: String!
+                    channelId: ID!
+                    enabled: Boolean!
+                    sort: Int!
+                    """省（如「吉林省」）"""
+                    province: String
+                    """市（如「长春市」）"""
+                    city: String
+                    """覆盖区县（逗号分隔，如「双阳区,二道区」）：大学可横跨两区"""
+                    districts: String
                 }
 
                 type CampusBuilding {
@@ -611,6 +640,11 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     channelId: ID!
                     lat: Float
                     lng: Float
+                    """标准地址（省/市/区/详细地址）：C 端选楼栋时回填省市区，历史数据可为空"""
+                    province: String
+                    city: String
+                    district: String
+                    address: String
                 }
 
                 input CampusBuildingPatchInput {
@@ -618,6 +652,10 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     detail: String
                     lat: Float
                     lng: Float
+                    province: String
+                    city: String
+                    district: String
+                    address: String
                 }
 
                 type CampusFulfillmentConfig {
@@ -704,6 +742,19 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                 type CampusRiderStationResult {
                     customerId: ID!
                     stationPoint: String
+                }
+
+                type CampusRiderRolesResult {
+                    customerId: ID!
+                    roles: [String!]!
+                }
+
+                type CampusRiderCreditResult {
+                    customerId: ID!
+                    """调整后的最新信用分（0-100）"""
+                    credit: Int!
+                    """本次调整分值（正数加分 / 负数扣分）"""
+                    delta: Int!
                 }
 
                 type MerchantBoardLine {
@@ -1982,6 +2033,7 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     storeLat: Float
                     storeLng: Float
                     deliveryMinutes: Int
+                    prepMinutes: Int!
                     minOrderAmount: Int
                     deliveryFee: Int
                     storeAddress: String
@@ -2094,6 +2146,7 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     storeLat: Float
                     storeLng: Float
                     deliveryMinutes: Int
+                    prepMinutes: Int
                     minOrderAmount: Int
                     deliveryFee: Int
                     storeAddress: String
@@ -2208,6 +2261,8 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     healthCertExpiry: DateTime
                     insuranceNo: String
                     insuranceExpiry: DateTime
+                    """是否有保险（后台勾选，与单号/到期日独立）"""
+                    insuranceHas: Boolean
                     """none / pending / passed / failed"""
                     backgroundCheck: String
                 }
@@ -2672,6 +2727,7 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                 }
 
                 extend type Query {
+                    campusSchools: [CampusSchool!]!
                     campusZones: [CampusZone!]!
                     campusBuildings(zoneId: ID): [CampusBuilding!]!
                     campusConfig: CampusFulfillmentConfig!
@@ -3101,10 +3157,16 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                 }
 
                 extend type Mutation {
-                    campusCreateZone(name: String!, fee: Int!): CampusZone!
-                    """分区改名/改运费（渠道隔离）"""
-                    campusUpdateZone(id: ID!, name: String, fee: Int): CampusZone!
-                    campusCreateBuilding(name: String!, zoneId: ID!, detail: String, lat: Float, lng: Float): CampusBuilding!
+                    """新建学校（学校 → 校区 → 楼栋 的最上层）；省市区用于 C 端按地区过滤学校"""
+                    campusCreateSchool(name: String!, province: String, city: String, districts: String): CampusSchool!
+                    """学校改名/启停/排序/省市区（渠道隔离）"""
+                    campusUpdateSchool(id: ID!, name: String, enabled: Boolean, sort: Int, province: String, city: String, districts: String): CampusSchool!
+                    """删除学校（有校区引用时拒绝）"""
+                    campusDeleteSchool(id: ID!): Boolean!
+                    campusCreateZone(name: String!, fee: Int!, schoolId: ID): CampusZone!
+                    """分区改名/改运费/改归属学校（渠道隔离）"""
+                    campusUpdateZone(id: ID!, name: String, fee: Int, schoolId: ID): CampusZone!
+                    campusCreateBuilding(name: String!, zoneId: ID!, detail: String, lat: Float, lng: Float, province: String, city: String, district: String, address: String): CampusBuilding!
                     campusUpdateBuilding(id: ID!, input: CampusBuildingPatchInput!): CampusBuilding!
                     """删除宿舍楼（有订单引用时拒绝）"""
                     campusDeleteBuilding(id: ID!): Boolean!
@@ -3114,6 +3176,10 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     campusSetRiderStatus(customerId: ID!, status: String!): CampusSetRiderStatusResult!
                     """驻点骑手标签（P2-4）：point 为空即清除，用于排班缺口与调度驻点匹配"""
                     campusSetRiderStation(customerId: ID!, point: String): CampusRiderStationResult!
+                    """骑手角色（后台选定，可多选）：owned=邻达帮骑手、campus=拾光传信者；空数组清除"""
+                    campusSetRiderRoles(customerId: ID!, roles: [String!]!): CampusRiderRolesResult!
+                    """人工调整骑手信用分（delta 正负均可，绝对值≤100，理由必填并落流水）"""
+                    campusAdjustRiderCredit(customerId: ID!, delta: Int!, reason: String!): CampusRiderCreditResult!
                     """绑定/解绑骑手飞书身份（openId 为空即解绑，可重复重绑）"""
                     campusSetRiderFeishuBinding(customerId: ID!, openId: String, appId: String): Boolean!
                     """骑手合规登记（P2-5：健康证/保险/背调），返回最新合规判定"""
@@ -3616,6 +3682,23 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     addFee: Int!
                     breakdown: [CampusPricingBreakdownItem!]!
                     channelId: ID!
+                    """所属学校（campus_school.id）；C 端按学校过滤校区"""
+                    schoolId: ID
+                }
+
+                """学校（C 端地址：学校 → 校区 → 楼栋）"""
+                type CampusSchool {
+                    id: ID!
+                    name: String!
+                    channelId: ID!
+                    enabled: Boolean!
+                    sort: Int!
+                    """省（如「吉林省」）：C 端按省市区过滤学校"""
+                    province: String
+                    """市（如「长春市」）：跨市学校不考虑"""
+                    city: String
+                    """覆盖区县（逗号分隔，如「双阳区,二道区」）：大学可横跨两区，命中任一即匹配；空=不限区"""
+                    districts: String
                 }
 
                 type CampusBuilding {
@@ -3630,6 +3713,11 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     lat: Float
                     """楼栋经度（C 端就近选楼；未配置为 null）"""
                     lng: Float
+                    """标准地址（省/市/区/详细地址）：选中楼栋时自动回填省市区；未配置为 null"""
+                    province: String
+                    city: String
+                    district: String
+                    address: String
                 }
 
                 type RiderProfile {
@@ -3639,6 +3727,14 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     riderStudentNo: String
                     riderCampus: String
                     riderCredit: Int
+                    """骑手角色（后台选定，可多选）：owned=邻达帮骑手、campus=拾光传信者"""
+                    riderRoles: [String!]!
+                    """三证图片（仅本人可见，用于入驻页回填）"""
+                    riderIdImg: String
+                    riderStudentCardImg: String
+                    riderHealthCertImg: String
+                    """是否有保险（后台登记；C 端仅审核通过后展示）"""
+                    riderHasInsurance: Boolean
                     """P2-5 合规明细（骑手端到期提醒）"""
                     compliance: RiderCompliance
                     riderHealthCertExpiry: DateTime
@@ -4264,6 +4360,8 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
 
                 extend type Query {
                     myRiderProfile: RiderProfile!
+                    """C 端地址学校列表（启用中）：学校 → 校区(campusZones) → 楼栋(campusBuildings)"""
+                    campusSchools: [CampusSchool!]!
                     campusZones: [CampusZone!]!
                     campusBuildings(zoneId: ID): [CampusBuilding!]!
                     campusHall: [Order!]!
@@ -4371,7 +4469,7 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                 }
 
                 extend type Mutation {
-                    applyRider(realName: String!, studentNo: String!, campus: String!, idImg: String, healthCertImg: String): RiderApplyResult!
+                    applyRider(realName: String!, studentNo: String!, campus: String!, idImg: String, studentCardImg: String, healthCertImg: String): RiderApplyResult!
                     campusGrabOrder(orderId: ID!): Order!
                     """批量接单（P3-3）：逐单独立事务，返回每条结果；单渠道一次最多 10 单"""
                     campusGrabOrders(orderIds: [ID!]!): [CampusGrabResult!]!
@@ -4395,7 +4493,7 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     campusRiderReportLocation(orderId: ID!, lat: Float!, lng: Float!): Order!
                     campusUrgeOrder(orderId: ID!): Order!
                     campusReportException(orderId: ID!, type: String!, photos: [String!]!, note: String): Order!
-                    campusSetDeliveryTarget(zoneId: ID!, buildingId: ID!, route: String, slotId: Int): Order!
+                    campusSetDeliveryTarget(zoneId: ID, buildingId: ID, route: String, slotId: Int, detail: String): Order!
                     campusChangeDeliveryAddress(orderId: ID!, zoneId: ID!, buildingId: ID!, detail: String): CampusAddressChangeResult!
                     applyOrderInvoice(orderId: ID!, invoiceInfo: String!): Boolean!
                     """保存本人云端口味偏好（空串=清除）"""

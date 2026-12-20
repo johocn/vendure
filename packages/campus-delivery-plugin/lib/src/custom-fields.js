@@ -45,6 +45,7 @@ exports.campusCustomFields = {
         { name: 'invoiceInfo', type: 'string', nullable: true }, // 开票申请快照 JSON：{titleName,titleType,taxNo,email,appliedAt}
         { name: 'waimaiPrintedAt', type: 'datetime', nullable: true }, // 商家小票最近打印时间（防重打 + 补打依据）
         { name: 'autoAcceptedAt', type: 'datetime', nullable: true }, // 自动接单时间（§69，每日上限统计与留痕）
+        { name: 'acceptedAt', type: 'datetime', nullable: true }, // 商家接单时间（手动/自动）：出餐 ETA 计时锚点
         { name: 'note', type: 'string', nullable: true }, // 顾客整单备注（C 端下单填写，≤200 字，工作台展示 + 小票打印）
         { name: 'tablewareCount', type: 'int', nullable: true }, // 顾客餐具份数，0=无需餐具，null=未选择
         // 履约快照（下单固化，后台改配置不影响在途单）
@@ -165,6 +166,13 @@ exports.campusCustomFields = {
         { name: 'riderStudentNo', type: 'string', nullable: true },
         { name: 'riderCampus', type: 'string', nullable: true },
         { name: 'riderIdImg', type: 'string', nullable: true },
+        // 学生证照片（入驻三证之一：身份证/学生证/健康证至少一张）
+        { name: 'riderStudentCardImg', type: 'string', nullable: true },
+        // 骑手角色（可多选，CSV）：owned=邻达帮骑手（自营快递）、campus=拾光传信者
+        { name: 'riderRoles', type: 'string', nullable: true },
+        // 申请来源店铺（方案 A 平台跨渠道审核）：展示骑手从哪家店提交，便于追溯与筛选
+        { name: 'riderApplyChannelId', type: 'int', nullable: true },
+        { name: 'riderApplyChannelName', type: 'string', nullable: true },
         { name: 'riderCredit', type: 'int', nullable: true, defaultValue: 100 },
         { name: 'riderOnlineAt', type: 'datetime', nullable: true }, // 心跳时间戳，「在线」= approved && 5min 内有心跳
         // P2-5 骑手合规：健康证 / 保险 / 背景调查（到期与未通过由 rider-compliance.ts 实时判定）
@@ -173,6 +181,8 @@ exports.campusCustomFields = {
         { name: 'riderHealthCertExpiry', type: 'datetime', nullable: true },
         { name: 'riderInsuranceNo', type: 'string', nullable: true },
         { name: 'riderInsuranceExpiry', type: 'datetime', nullable: true },
+        // 是否有保险（平台审核登记，布尔与单号/到期日独立）：C 端仅审核通过后展示
+        { name: 'riderHasInsurance', type: 'boolean', nullable: true },
         { name: 'riderBackgroundCheck', type: 'string', nullable: true }, // none/pending/passed/failed
         { name: 'riderBackgroundCheckAt', type: 'datetime', nullable: true },
         // 骑手飞书身份绑定（B 方案：骑手独立应用）：运营首次绑定、可解绑/重绑；空值=未绑定。
@@ -188,7 +198,11 @@ exports.campusCustomFields = {
         { name: 'tasteProfile', type: 'text', nullable: true },
     ],
     Address: [
-        { name: 'zoneId', type: 'string', nullable: true }, // 校园分区 ID（campusZones 引用）
+        // 标准地址补齐：Vendure 原生 Address 有 province/city/streetLine1/streetLine2，缺区县，
+        // 这里补 district 让收货地址与主流电商（省/市/区/详细地址）一致；校园分区/楼栋降级为增强字段。
+        { name: 'district', type: 'string', nullable: true },
+        { name: 'schoolId', type: 'string', nullable: true }, // 学校 ID（campusSchools 引用）：有值=校内地址，可走 R1 两段
+        { name: 'zoneId', type: 'string', nullable: true }, // 校园分区（校区） ID（campusZones 引用）
         { name: 'buildingId', type: 'string', nullable: true }, // 宿舍楼 ID（campusBuildings 引用）
         { name: 'route', type: 'string', nullable: true }, // 路线快照 R1..R5（备用）
     ],

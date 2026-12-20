@@ -1,11 +1,13 @@
 import { ID, RequestContext } from '@vendure/core';
 import { RiderService } from './rider.service';
+import { RiderCreditService } from './rider-credit.service';
 import { RiderWalletService } from './rider-wallet.service';
 import type { RiderCompliancePatch } from './rider-compliance';
 export declare class RiderAdminResolver {
     private riderService;
     private wallet;
-    constructor(riderService: RiderService, wallet: RiderWalletService);
+    private credit;
+    constructor(riderService: RiderService, wallet: RiderWalletService, credit: RiderCreditService);
     /** 骑手入驻申请列表（F8 分页：返回 { items, total }） */
     riderApplications(ctx: RequestContext, status: string, skip?: number, take?: number): Promise<{
         items: import("@vendure/core").Customer[];
@@ -23,9 +25,21 @@ export declare class RiderAdminResolver {
         customerId: string;
         stationPoint: string | null;
     }>;
+    /** 骑手角色（后台选定，可多选）：owned=邻达帮骑手、campus=拾光传信者；空数组清除 */
+    campusSetRiderRoles(ctx: RequestContext, customerId: ID, roles: string[]): Promise<{
+        customerId: string;
+        roles: string[];
+    }>;
     /** P2-5 骑手合规：登记/更新健康证、保险、背调，返回最新合规判定 */
     campusUpdateRiderCompliance(ctx: RequestContext, customerId: ID, input: RiderCompliancePatch): Promise<import("./rider-compliance").RiderComplianceResult & {
         customerId: number;
+    }>;
+    /** 人工调整骑手信用分（运营纠错 / 申诉补偿）：delta 可正可负，绝对值 ≤100，理由必填并落流水。
+     *  调整只影响「能否接新单」，在途单的配送/导航/联系顾客不受影响。 */
+    campusAdjustRiderCredit(ctx: RequestContext, customerId: ID, delta: number, reason: string): Promise<{
+        customerId: string;
+        credit: number;
+        delta: number;
     }>;
     /** 骑手提现申请列表（status=ALL/PENDING/PAID/REJECTED）。
      * 钱包为平台级（余额跨渠道汇总），列表按设计不限定店铺渠道；审核权限 CampusAuditRider。 */

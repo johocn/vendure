@@ -8,5 +8,9 @@ export declare class CampusBuilding extends VendureEntity {
     lng: number;
     zoneId: ID;
     channelId: ID;
+    province: string;
+    city: string;
+    district: string;
+    address: string;
     constructor(input?: DeepPartial<CampusBuilding>);
 }

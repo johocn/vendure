@@ -21,14 +21,16 @@ const hall_service_1 = require("./hall.service");
 const rider_task_service_1 = require("./rider-task.service");
 const order_fulfillment_service_1 = require("./order-fulfillment.service");
 const relay_reservation_service_1 = require("./relay-reservation.service");
+const rider_service_1 = require("./rider.service");
 let RiderTaskShopResolver = class RiderTaskShopResolver {
-    constructor(riderTaskService, r2Mark, hall, hallGrab, relay, fulfillment) {
+    constructor(riderTaskService, r2Mark, hall, hallGrab, relay, fulfillment, riderService) {
         this.riderTaskService = riderTaskService;
         this.r2Mark = r2Mark;
         this.hall = hall;
         this.hallGrab = hallGrab;
         this.relay = relay;
         this.fulfillment = fulfillment;
+        this.riderService = riderService;
     }
     /** 统一履约状态投影（P0）：状态机 + 时间线 + ETA + 骑手 + 行动标记，仅下单人本人可查 */
     async orderFulfillment(ctx, orderId) {
@@ -38,11 +40,13 @@ let RiderTaskShopResolver = class RiderTaskShopResolver {
     async campusRelayBoard(ctx) {
         return this.relay.board(ctx);
     }
-    /** 自营任务池（骑手端自营入口）：跨营业渠道 owned_pool 单，未认证骑手被 assertApprovedRider 拒绝 */
+    /** 自营任务池（骑手端自营入口）：跨营业渠道 owned_pool 单。
+     * 只读入口：审核通过即可查看；接自营单（acceptOwned）才校验可接新单资格。 */
     async campusOwnedPoolAll(ctx) {
+        await this.riderService.requireApprovedRider(ctx);
         return this.hallGrab.ownedPoolAll(ctx);
     }
-    /** 需登录骑手：service 内部 assertApprovedRider，未登录/未批准/信用分不足抛 ForbiddenError。 */
+    /** 需登录骑手：service 内部 requireApprovedRider（审核通过即可读任务），信用分不足不影响在途任务。 */
     async campusMyTasks(ctx, status) {
         return this.riderTaskService.myTasks(ctx, status);
     }
@@ -337,6 +341,7 @@ exports.RiderTaskShopResolver = RiderTaskShopResolver = __decorate([
         hall_service_1.HallService,
         hall_grab_service_1.HallGrabService,
         relay_reservation_service_1.RelayReservationService,
-        order_fulfillment_service_1.OrderFulfillmentService])
+        order_fulfillment_service_1.OrderFulfillmentService,
+        rider_service_1.RiderService])
 ], RiderTaskShopResolver);
 //# sourceMappingURL=rider-task-shop.resolver.js.map

@@ -147,7 +147,8 @@ export class RelayReservationService {
 
     /** 预约看板：当前渠道内 ETA 进入窗口、尚无有效预约的 R1/R2 单 + 本人已预约单 */
     async board(ctx: RequestContext) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        // 看板只读：低信用分骑手仍可查看在途相关接力单；预约入口 reserve 才校验可接新单资格
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const now = new Date();
         const cfg = await this.connection
             .getRepository(ctx, CampusFulfillmentConfig)

@@ -29,6 +29,7 @@ function makeService(orders: any[], navs: Record<string, any>) {
     };
     const riderService: any = {
         assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }),
+        requireApprovedRider: vi.fn().mockResolvedValue({ id: 9 }),
     };
     const riderOps: any = {
         riderNav: vi.fn(async (_ctx: any, orderId: any) => {

@@ -21,7 +21,7 @@ const ctx = { channelId: 1 } as any;
 const platformCtx = { channelId: 1, apiType: 'admin' } as any;
 
 function make() {
-    const riderSvc = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) } as any;
+    const riderSvc = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }), requireApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) } as any;
     const saved: any[] = [];
     // 提现审核原子认领：UPDATE ... WHERE status='PENDING'（条件必须在 where 里，affected=0 即已被处理）
     const qb = {

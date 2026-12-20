@@ -53,7 +53,7 @@ function makeSvc(opts: {
     };
     const grab = { grabByRider: vi.fn().mockResolvedValue(true) } as any;
     const capacity = { listOnlineRiders: vi.fn().mockResolvedValue([]) } as any;
-    const riderService = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) } as any;
+    const riderService = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }), requireApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) } as any;
     const feishu = { pushEvent: vi.fn(), pushRiderGrab: vi.fn() } as any;
     return {
         svc: new RelayReservationService(connection, grab, capacity, riderService, feishu),
@@ -260,7 +260,7 @@ describe('RelayReservationService.board（P1 看板透传）', () => {
             }),
             rawConnection: { query: vi.fn(async () => [[]]) },
         };
-        const riderService = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) };
+        const riderService = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }), requireApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) };
         return new RelayReservationService(connection, {} as any, {} as any, riderService as any);
     }
     const baseCf = {

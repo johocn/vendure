@@ -53,9 +53,10 @@ let CapacityService = class CapacityService {
         const riders = await this.listOnlineRiders(ctx);
         return { paused: (_a = cfg === null || cfg === void 0 ? void 0 : cfg.paused) !== null && _a !== void 0 ? _a : false, ridersOnline: riders.length };
     }
-    /** 心跳（带骑手资格校验的封装）：骑手端 30s 定时调 */
+    /** 心跳（带骑手资格校验的封装）：骑手端 30s 定时调。
+     *  只校验审核态：信用分不足者不能再接新单，但心跳/在途配送必须继续，否则页面轮询整片报错。 */
     async heartbeat(ctx) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        const rider = await this.riderService.requireApprovedRider(ctx);
         await this.connection.getRepository(ctx, core_1.Customer).update(rider.id, {
             customFields: { riderOnlineAt: new Date() },
         });

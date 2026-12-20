@@ -1,5 +1,6 @@
 import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { Allow, Ctx, ID, Permission, RequestContext, UserInputError } from '@vendure/core';
+import { GraphQLID } from 'graphql';
 import { CampusConfigService } from './campus-config.service';
 import { CampusMerchantStoreService, MerchantStoreInput } from './campus-merchant-store.service';
 import { ErrandService } from './errand.service';
@@ -18,6 +19,45 @@ export class CampusConfigAdminResolver {
         private merchant: MerchantAdminService,
         private merchantStores: CampusMerchantStoreService,
     ) {}
+
+    @Query()
+    @Allow(CampusPermissions.CampusConfig as any)
+    async campusSchools(@Ctx() ctx: RequestContext) {
+        return this.config.listSchools(ctx);
+    }
+
+    @Mutation()
+    @Allow(CampusPermissions.CampusConfig as any)
+    async campusCreateSchool(
+        @Ctx() ctx: RequestContext,
+        @Args('name') name: string,
+        @Args({ name: 'province', type: () => String, nullable: true }) province?: string,
+        @Args({ name: 'city', type: () => String, nullable: true }) city?: string,
+        @Args({ name: 'districts', type: () => String, nullable: true }) districts?: string,
+    ) {
+        return this.config.createSchool(ctx, name, { province, city, districts });
+    }
+
+    @Mutation()
+    @Allow(CampusPermissions.CampusConfig as any)
+    async campusUpdateSchool(
+        @Ctx() ctx: RequestContext,
+        @Args('id') id: ID,
+        @Args({ name: 'name', type: () => String, nullable: true }) name?: string,
+        @Args({ name: 'enabled', type: () => Boolean, nullable: true }) enabled?: boolean,
+        @Args({ name: 'sort', type: () => Number, nullable: true }) sort?: number,
+        @Args({ name: 'province', type: () => String, nullable: true }) province?: string,
+        @Args({ name: 'city', type: () => String, nullable: true }) city?: string,
+        @Args({ name: 'districts', type: () => String, nullable: true }) districts?: string,
+    ) {
+        return this.config.updateSchool(ctx, Number(id), { name, enabled, sort, province, city, districts });
+    }
+
+    @Mutation()
+    @Allow(CampusPermissions.CampusConfig as any)
+    async campusDeleteSchool(@Ctx() ctx: RequestContext, @Args('id') id: ID) {
+        return this.config.deleteSchool(ctx, Number(id));
+    }
 
     @Query()
     @Allow(CampusPermissions.CampusConfig as any)
@@ -46,8 +86,9 @@ export class CampusConfigAdminResolver {
         @Ctx() ctx: RequestContext,
         @Args('name') name: string,
         @Args('fee') fee: number,
+        @Args({ name: 'schoolId', type: () => GraphQLID, nullable: true }) schoolId?: ID,
     ) {
-        return this.config.createZone(ctx, name, fee);
+        return this.config.createZone(ctx, name, fee, schoolId != null ? Number(schoolId) : null);
     }
 
     @Mutation()
@@ -57,8 +98,13 @@ export class CampusConfigAdminResolver {
         @Args('id') id: ID,
         @Args({ name: 'name', type: () => String, nullable: true }) name?: string,
         @Args({ name: 'fee', type: () => Number, nullable: true }) fee?: number,
+        @Args({ name: 'schoolId', type: () => GraphQLID, nullable: true }) schoolId?: ID | null,
     ) {
-        return this.config.updateZone(ctx, Number(id), { name, fee });
+        return this.config.updateZone(ctx, Number(id), {
+            name,
+            fee,
+            schoolId: schoolId !== undefined ? (schoolId != null ? Number(schoolId) : null) : undefined,
+        });
     }
 
     @Mutation()
@@ -76,8 +122,17 @@ export class CampusConfigAdminResolver {
         @Args('detail', { nullable: true }) detail?: string,
         @Args('lat', { nullable: true, type: () => Number }) lat?: number,
         @Args('lng', { nullable: true, type: () => Number }) lng?: number,
+        @Args({ name: 'province', type: () => String, nullable: true }) province?: string,
+        @Args({ name: 'city', type: () => String, nullable: true }) city?: string,
+        @Args({ name: 'district', type: () => String, nullable: true }) district?: string,
+        @Args({ name: 'address', type: () => String, nullable: true }) address?: string,
     ) {
-        return this.config.createBuilding(ctx, name, Number(zoneId), detail, lat, lng);
+        return this.config.createBuilding(ctx, name, Number(zoneId), detail, lat, lng, {
+            province,
+            city,
+            district,
+            address,
+        });
     }
 
     @Mutation()
@@ -85,7 +140,16 @@ export class CampusConfigAdminResolver {
     async campusUpdateBuilding(
         @Ctx() ctx: RequestContext,
         @Args('id') id: ID,
-        @Args('input') input: { name?: string; detail?: string; lat?: number | null; lng?: number | null },
+        @Args('input') input: {
+            name?: string;
+            detail?: string;
+            lat?: number | null;
+            lng?: number | null;
+            province?: string | null;
+            city?: string | null;
+            district?: string | null;
+            address?: string | null;
+        },
     ) {
         return this.config.updateBuilding(ctx, Number(id), input);
     }

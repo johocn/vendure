@@ -39,9 +39,9 @@ function evaluateRiderCompliance(cf, now = new Date()) {
     const healthStatus = !hasHealth
         ? 'missing'
         : expiryStatus(healthExpiry, now);
-    // 保险
+    // 保险：后台「是否有保险」布尔与保险单号任一成立即视为已登记
     const insuranceExpiry = toDate(f.riderInsuranceExpiry);
-    const hasInsurance = !!String((_b = f.riderInsuranceNo) !== null && _b !== void 0 ? _b : '').trim();
+    const hasInsurance = f.riderHasInsurance === true || !!String((_b = f.riderInsuranceNo) !== null && _b !== void 0 ? _b : '').trim();
     const insuranceStatus = !hasInsurance
         ? 'missing'
         : expiryStatus(insuranceExpiry, now);
@@ -94,6 +94,8 @@ function normalizeCompliancePatch(input) {
         out.riderInsuranceNo = text(input.insuranceNo);
     if ('insuranceExpiry' in input)
         out.riderInsuranceExpiry = date(input.insuranceExpiry);
+    if ('insuranceHas' in input)
+        out.riderHasInsurance = input.insuranceHas === true;
     if ('backgroundCheck' in input) {
         const raw = String((_a = input.backgroundCheck) !== null && _a !== void 0 ? _a : 'none');
         if (!exports.RIDER_BACKGROUND_CHECK_STATES.includes(raw)) {

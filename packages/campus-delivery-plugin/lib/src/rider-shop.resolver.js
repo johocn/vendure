@@ -29,8 +29,8 @@ let RiderShopResolver = class RiderShopResolver {
         this.connection = connection;
     }
     /** 需登录：service 内部校验当前顾客，未登录抛 ForbiddenError。 */
-    async applyRider(ctx, realName, studentNo, campus, idImg, healthCertImg) {
-        return this.riderService.applyRider(ctx, { realName, studentNo, campus, idImg, healthCertImg });
+    async applyRider(ctx, realName, studentNo, campus, idImg, studentCardImg, healthCertImg) {
+        return this.riderService.applyRider(ctx, { realName, studentNo, campus, idImg, studentCardImg, healthCertImg });
     }
     async myRiderProfile(ctx) {
         return this.riderService.myRiderProfile(ctx);
@@ -68,6 +68,10 @@ let RiderShopResolver = class RiderShopResolver {
         const zones = await this.configService.listZones(ctx);
         return (0, shipping_calculator_1.quoteZonesForShop)(this.connection, ctx.channelId, zones);
     }
+    /** 公开只读：C 端地址选择学校（学校 → 校区(campusZones.schoolId) → 楼栋） */
+    async campusSchools(ctx) {
+        return this.configService.listSchools(ctx, true);
+    }
     async campusBuildings(ctx, zoneId) {
         const buildings = await this.configService.listBuildings(ctx, zoneId != null ? Number(zoneId) : undefined);
         // 楼栋经纬度可能为 NULL（历史数据未标点）：只下发布尔标记，避免 C 端拿到坐标缺失时误以为能送到楼下
@@ -83,9 +87,10 @@ __decorate([
     __param(2, (0, graphql_1.Args)('studentNo')),
     __param(3, (0, graphql_1.Args)('campus')),
     __param(4, (0, graphql_1.Args)('idImg', { nullable: true })),
-    __param(5, (0, graphql_1.Args)('healthCertImg', { nullable: true })),
+    __param(5, (0, graphql_1.Args)('studentCardImg', { nullable: true })),
+    __param(6, (0, graphql_1.Args)('healthCertImg', { nullable: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [core_1.RequestContext, String, String, String, String, String]),
+    __metadata("design:paramtypes", [core_1.RequestContext, String, String, String, String, String, String]),
     __metadata("design:returntype", Promise)
 ], RiderShopResolver.prototype, "applyRider", null);
 __decorate([
@@ -168,6 +173,14 @@ __decorate([
     __metadata("design:paramtypes", [core_1.RequestContext]),
     __metadata("design:returntype", Promise)
 ], RiderShopResolver.prototype, "campusZones", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Public),
+    __param(0, (0, core_1.Ctx)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext]),
+    __metadata("design:returntype", Promise)
+], RiderShopResolver.prototype, "campusSchools", null);
 __decorate([
     (0, graphql_1.Query)(),
     (0, core_1.Allow)(core_1.Permission.Public),

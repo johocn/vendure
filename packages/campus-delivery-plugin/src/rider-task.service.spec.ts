@@ -10,7 +10,7 @@ function memoryDedupe(): CampusDedupeService {
 }
 
 function make(order: any, cfg: any = { riderCommissionRate: 100 }, feishu?: any, dedupe?: any) {
-    const riderSvc = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) } as any;
+    const riderSvc = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }), requireApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) } as any;
     const saved: any[] = [];
     // findOne 调用次序：deliver = assertOwner(查单) → getConfig(查配置)；start = assertOwner(查单)
     const repo = {
@@ -49,8 +49,8 @@ describe('RiderTaskService', () => {
         await svc.start({ channelId: 1 } as any, 10 as any);
         expect(rawQuery).toHaveBeenCalledTimes(1);
         expect(rawQuery.mock.calls[0][0]).toContain('"customFieldsDeliverystatus"');
-        // 末尾两列为 P0-6 分段计时（无 handoverAt 时等待时长/迟到归因均为 null），再后两列为 P1-6 取货取证
-        expect(rawQuery.mock.calls[0][1]).toEqual(['in_progress', 10, 'assigned', '9', 'grabbed', null, null, null, null]);
+        // 末尾依次为 P0-6 分段计时（无 handoverAt 时等待时长/迟到归因均为 null）、P1-6 取货取证、取货时间
+        expect(rawQuery.mock.calls[0][1]).toEqual(['in_progress', 10, 'assigned', '9', 'grabbed', null, null, null, null, expect.any(Date)]);
     });
     it('争议/滞留单未拍照 → 拒绝取货（P1-6）', async () => {
         const relay = { ...assigned, customFields: { ...assigned.customFields, relayStaleLevel: 2 } };
@@ -65,6 +65,7 @@ describe('RiderTaskService', () => {
         const args = rawQuery.mock.calls[0][1];
         expect(args[7]).toBe('/static/p.jpg');
         expect(args[8]).toBeInstanceOf(Date);
+        expect(args[9]).toBeInstanceOf(Date);
     });
     it('滞留 1 档（未达争议阈值）→ 不强制拍照', async () => {
         const relay = { ...assigned, customFields: { ...assigned.customFields, relayStaleLevel: 1 } };
@@ -354,7 +355,7 @@ describe('RiderTaskService.batchStart（P1-3 同交接点批量取货）', () =>
         },
     });
     function makeBatch(orders: any[]) {
-        const riderSvc = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) };
+        const riderSvc = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }), requireApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) };
         const repo = {
             findOne: vi.fn().mockImplementation((opts: any) => {
                 const id = Number(opts?.where?.id);
@@ -614,7 +615,7 @@ describe('RiderTaskService A3：骑手重发交接码', () => {
         }
         qb.getMany = vi.fn().mockResolvedValue([o1, o2]);
         const conn: any = { getRepository: () => ({ createQueryBuilder: () => qb }) };
-        const riderSvc: any = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) };
+        const riderSvc: any = { assertApprovedRider: vi.fn().mockResolvedValue({ id: 9 }), requireApprovedRider: vi.fn().mockResolvedValue({ id: 9 }) };
         const routePlan: any = { planForRider: vi.fn().mockResolvedValue({ stops: [] }) };
         const svc = new RiderTaskService(
             conn, riderSvc, {} as any, {} as any, {} as any, {} as any, {} as any,

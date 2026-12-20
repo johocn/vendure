@@ -42,6 +42,22 @@ __decorate([
     (0, typeorm_1.Column)('int'),
     __metadata("design:type", Object)
 ], CampusBuilding.prototype, "channelId", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ nullable: true }),
+    __metadata("design:type", String)
+], CampusBuilding.prototype, "province", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ nullable: true }),
+    __metadata("design:type", String)
+], CampusBuilding.prototype, "city", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ nullable: true }),
+    __metadata("design:type", String)
+], CampusBuilding.prototype, "district", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ nullable: true }),
+    __metadata("design:type", String)
+], CampusBuilding.prototype, "address", void 0);
 exports.CampusBuilding = CampusBuilding = __decorate([
     (0, typeorm_1.Entity)(),
     __metadata("design:paramtypes", [Object])

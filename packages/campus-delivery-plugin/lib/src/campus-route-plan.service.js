@@ -32,7 +32,8 @@ let CampusRoutePlanService = class CampusRoutePlanService {
     }
     async planForRider(ctx, opts = {}) {
         var _a, _b, _c, _d, _e, _f;
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        // 路线规划属于在途履约（我的任务排序/全程导航），不因信用分或合规阻断而失败
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const qb = this.connection
             .getRepository(ctx, core_1.Order)
             .createQueryBuilder('order')

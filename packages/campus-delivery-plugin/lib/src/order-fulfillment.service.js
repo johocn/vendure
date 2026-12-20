@@ -15,9 +15,11 @@ exports.buildFulfillmentTimeline = buildFulfillmentTimeline;
 const common_1 = require("@nestjs/common");
 const core_1 = require("@vendure/core");
 const campus_fulfillment_config_entity_1 = require("./campus-fulfillment-config.entity");
+const delivery_eta_1 = require("./delivery-eta");
 const rider_task_service_1 = require("./rider-task.service");
 /** 渠道未配置配送时长时的兜底承诺时长（分钟） */
 const DEFAULT_DELIVERY_MINUTES = 40;
+const DEFAULT_PREP_MINUTES = 15;
 /** 尚未完成支付的订单状态：其余状态一律视为已支付（含 Cancelled 单独处理） */
 const UNPAID_STATES = new Set(['Created', 'AddingItems', 'ArrangingPayment']);
 /** 终态（前端停流/停轮询） */
@@ -191,7 +193,11 @@ let OrderFulfillmentService = class OrderFulfillmentService {
         }
         const promisedAt = await this.resolvePromisedAt(ctx, order, cf);
         const deliveredAt = cf.deliveredAt ? new Date(cf.deliveredAt) : null;
-        const eta = this.resolveEta(statusKey, rider, promisedAt, deliveredAt);
+        const prepMinutes = await this.resolvePrepMinutes(ctx);
+        const eta = this.resolveEta(statusKey, rider, promisedAt, deliveredAt, cf, prepMinutes);
+        // 骑手卡 ETA 与统一投影对齐（未取货时含剩余出餐时间）
+        if (rider && eta.source === 'rider')
+            rider = Object.assign(Object.assign({}, rider), { etaMinutes: eta.minutes });
         const terminal = TERMINAL_KEYS.has(statusKey);
         return {
             statusKey,
@@ -239,8 +245,34 @@ let OrderFulfillmentService = class OrderFulfillmentService {
         const fromChannel = Number((_d = (_c = (_b = ctx.channel) === null || _b === void 0 ? void 0 : _b.customFields) === null || _c === void 0 ? void 0 : _c.deliveryMinutes) !== null && _d !== void 0 ? _d : NaN);
         return Number.isFinite(fromChannel) && fromChannel > 0 ? fromChannel : DEFAULT_DELIVERY_MINUTES;
     }
-    /** ETA：配送中优先骑手实时估算，否则用承诺时间推算剩余/超时 */
-    resolveEta(statusKey, rider, promisedAt, deliveredAt) {
+    /** 商家平均出餐时长（渠道配置，缺省 15 分钟） */
+    async resolvePrepMinutes(ctx) {
+        var _a;
+        try {
+            const cfg = await this.connection
+                .getRepository(ctx, campus_fulfillment_config_entity_1.CampusFulfillmentConfig)
+                .findOne({ where: { channelId: ctx.channelId } });
+            const v = Number((_a = cfg === null || cfg === void 0 ? void 0 : cfg.prepMinutes) !== null && _a !== void 0 ? _a : NaN);
+            if (Number.isFinite(v) && v > 0)
+                return v;
+        }
+        catch (_b) {
+            // 配置读取失败用默认值
+        }
+        return DEFAULT_PREP_MINUTES;
+    }
+    /** 未取货且已记录商家接单时间时，把剩余出餐时间并入 ETA；跑腿单不计算出餐 */
+    prepWaitMinutes(statusKey, cf, prepMinutes) {
+        if (statusKey !== 'rider_assigned')
+            return 0;
+        if ((cf === null || cf === void 0 ? void 0 : cf.orderKind) === 'errand' || (cf === null || cf === void 0 ? void 0 : cf.fulfillmentRoute) === 'R5')
+            return 0;
+        if (!(cf === null || cf === void 0 ? void 0 : cf.acceptedAt))
+            return 0;
+        return (0, delivery_eta_1.prepRemainingMinutes)(cf.acceptedAt, prepMinutes);
+    }
+    /** ETA：配送中优先骑手实时估算（未取货叠加剩余出餐时间），否则用承诺时间推算剩余/超时 */
+    resolveEta(statusKey, rider, promisedAt, deliveredAt, cf, prepMinutes) {
         const now = Date.now();
         const overdueMinutes = promisedAt ? Math.max(0, Math.ceil((now - promisedAt.getTime()) / 60000)) : 0;
         if (['delivered', 'cancelled', 'no_rider', 'exception_done'].includes(statusKey)) {
@@ -250,9 +282,11 @@ let OrderFulfillmentService = class OrderFulfillmentService {
         if (rider &&
             Number.isFinite(riderMinutes) &&
             ['rider_assigned', 'picked_up', 'delivering'].includes(statusKey)) {
+            const prep = this.prepWaitMinutes(statusKey, cf, prepMinutes);
+            const minutes = Math.max(0, riderMinutes) + prep;
             return {
-                minutes: Math.max(0, riderMinutes),
-                at: new Date(now + Math.max(0, riderMinutes) * 60000),
+                minutes,
+                at: new Date(now + minutes * 60000),
                 overdueMinutes,
                 source: 'rider',
             };

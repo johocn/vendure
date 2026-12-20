@@ -38,13 +38,17 @@ export declare class RiderService {
         studentNo: string;
         campus: string;
         idImg?: string;
+        studentCardImg?: string;
         healthCertImg?: string;
     }): Promise<{
         status: string;
     }>;
+    /** 平台审核（超管）：跨渠道查看/审核骑手申请；店铺角色仍按渠道隔离 */
+    private isPlatformAuditor;
     /** 骑手归属渠守卫：Customer 的渠道是多对多，必须 join customer.channels。
-     * 否则 A 店审核员可按 customerId 查看/停用 B 店骑手（含学号、证件照）。 */
-    private assertCustomerInChannel;
+     * 否则 A 店审核员可按 customerId 查看/停用 B 店骑手（含学号、证件照）。
+     * 平台超管不受渠道限制（方案 A：骑手审核平台化）。 */
+    assertCustomerInChannel(ctx: RequestContext, customerId: number): Promise<void>;
     setRiderStatus(ctx: RequestContext, customerId: number, status: 'approved' | 'suspended' | 'none'): Promise<{
         status: "approved" | "none" | "suspended";
     }>;
@@ -52,6 +56,12 @@ export declare class RiderService {
     setStationPoint(ctx: RequestContext, customerId: number, point?: string | null): Promise<{
         customerId: string;
         stationPoint: string | null;
+    }>;
+    /** 骑手角色（后台选定，可多选）：owned=邻达帮骑手（自营快递）、campus=拾光传信者（校园段运力）。
+     * 空数组即清除；同一账号可同时具备两种角色（CSV 落库，顺序按入参去重）。 */
+    setRiderRoles(ctx: RequestContext, customerId: number, roles: string[]): Promise<{
+        customerId: string;
+        roles: string[];
     }>;
     /** 回收某骑手名下在途任务回大厅（单条条件写，避免逐单先读后写）。
      *  仅活跃流转态 + 仍指派本人 + 未取消的单被重置；已送达/异常终态不受影响。 */
@@ -62,6 +72,13 @@ export declare class RiderService {
     /** 运营绑定/解绑骑手飞书身份：openId 为空即解绑（可反复重绑，不是一次性绑定）。
      * appId 缺省取环境变量 FEISHU_RIDER_APP_ID，确保「应用 + open_id」成对落库。 */
     setFeishuBinding(ctx: RequestContext, customerId: number, openId?: string | null, appId?: string | null): Promise<boolean>;
+    /** 骑手基础资格：已登录 + 顾客存在 + 审核通过。
+     *  用于「在途履约」类接口（我的任务 / 导航 / 路线规划 / 联系顾客 / 取货送达 / 转单 / 异常上报 / 钱包 / 大厅查看）：
+     *  信用分与合规只决定能否「接新单」，不能把骑手已经接下的单卡死（否则扣分即等于无法送达）。 */
+    requireApprovedRider(ctx: RequestContext): Promise<Customer>;
+    /** 可接新单资格：审核通过 + 信用分≥60 + 合规未阻断。
+     *  只用于接新单入口（抢单 / 批量接单 / 接自营单 / 预约接力 / 上线）；
+     *  在途履约请用 requireApprovedRider。 */
     assertApprovedRider(ctx: RequestContext): Promise<Customer>;
     myRiderProfile(ctx: RequestContext): Promise<{
         customerId: import("@vendure/core").ID;
@@ -70,6 +87,11 @@ export declare class RiderService {
         riderStudentNo: any;
         riderCampus: any;
         riderCredit: any;
+        riderRoles: string[];
+        riderIdImg: any;
+        riderStudentCardImg: any;
+        riderHealthCertImg: any;
+        riderHasInsurance: boolean;
         compliance: RiderComplianceResult;
         riderHealthCertExpiry: any;
         riderInsuranceExpiry: any;
@@ -84,6 +106,8 @@ export declare class RiderService {
     }>;
     /**
      * 按 riderStatus 查询入驻申请列表。
+     * 方案 A：平台超管跨渠道可见（骑手是全平台运力，不该因运营当前所选店铺而看不到）；
+     * 店铺审核员仍按 customer.channels 隔离。
      * customFields 为嵌入式物理列，QueryBuilder 用 embedded 路径
      * customer.customFields.riderStatus（与 delivery-plugin 的 order.customFields.* 写法一致）。
      * F8 分页：skip/take 由前端传参，take 缺省 200 兜底防全量。

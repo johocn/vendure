@@ -174,7 +174,8 @@ exports.campusOrderGateProcess = {
                 if (!route_matrix_1.CAMPUS_ROUTES.includes(route)) {
                     throw new core_1.UserInputError('配送路线缺失或无效，请重新选择配送方式');
                 }
-                if (['R1', 'R2', 'R3'].includes(route) && cf.buildingId == null) {
+                // 校内两段接力（R1/R2）必须落到具体楼栋；R3 允许校外标准地址单段直送（无楼栋）
+                if (['R1', 'R2'].includes(route) && cf.buildingId == null) {
                     throw new core_1.UserInputError('请先选择配送楼栋后再提交订单');
                 }
                 // 5b) A1：R1 依赖交接点。未配置时下单前明确拒绝，避免支付后被静默降级为单段直送却仍收 R1 运费。

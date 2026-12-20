@@ -14,6 +14,7 @@ export declare class CampusFulfillmentConfig extends VendureEntity {
     inProgressSlaMinutes: number;
     compensationCouponTemplateId: string;
     deliveryMinutes: number | null;
+    prepMinutes: number;
     minOrderAmount: number | null;
     deliveryFee: number | null;
     storeAddress: string | null;

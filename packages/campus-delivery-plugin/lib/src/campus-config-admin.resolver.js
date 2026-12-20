@@ -15,6 +15,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.CampusConfigAdminResolver = void 0;
 const graphql_1 = require("@nestjs/graphql");
 const core_1 = require("@vendure/core");
+const graphql_2 = require("graphql");
 const campus_config_service_1 = require("./campus-config.service");
 const campus_merchant_store_service_1 = require("./campus-merchant-store.service");
 const errand_service_1 = require("./errand.service");
@@ -31,6 +32,18 @@ let CampusConfigAdminResolver = class CampusConfigAdminResolver {
         this.merchant = merchant;
         this.merchantStores = merchantStores;
     }
+    async campusSchools(ctx) {
+        return this.config.listSchools(ctx);
+    }
+    async campusCreateSchool(ctx, name, province, city, districts) {
+        return this.config.createSchool(ctx, name, { province, city, districts });
+    }
+    async campusUpdateSchool(ctx, id, name, enabled, sort, province, city, districts) {
+        return this.config.updateSchool(ctx, Number(id), { name, enabled, sort, province, city, districts });
+    }
+    async campusDeleteSchool(ctx, id) {
+        return this.config.deleteSchool(ctx, Number(id));
+    }
     async campusZones(ctx) {
         return this.config.listZones(ctx);
     }
@@ -40,17 +53,26 @@ let CampusConfigAdminResolver = class CampusConfigAdminResolver {
     async campusConfig(ctx) {
         return this.toConfigView(await this.config.getConfig(ctx));
     }
-    async campusCreateZone(ctx, name, fee) {
-        return this.config.createZone(ctx, name, fee);
+    async campusCreateZone(ctx, name, fee, schoolId) {
+        return this.config.createZone(ctx, name, fee, schoolId != null ? Number(schoolId) : null);
     }
-    async campusUpdateZone(ctx, id, name, fee) {
-        return this.config.updateZone(ctx, Number(id), { name, fee });
+    async campusUpdateZone(ctx, id, name, fee, schoolId) {
+        return this.config.updateZone(ctx, Number(id), {
+            name,
+            fee,
+            schoolId: schoolId !== undefined ? (schoolId != null ? Number(schoolId) : null) : undefined,
+        });
     }
     async campusDeleteBuilding(ctx, id) {
         return this.config.deleteBuilding(ctx, Number(id));
     }
-    async campusCreateBuilding(ctx, name, zoneId, detail, lat, lng) {
-        return this.config.createBuilding(ctx, name, Number(zoneId), detail, lat, lng);
+    async campusCreateBuilding(ctx, name, zoneId, detail, lat, lng, province, city, district, address) {
+        return this.config.createBuilding(ctx, name, Number(zoneId), detail, lat, lng, {
+            province,
+            city,
+            district,
+            address,
+        });
     }
     async campusUpdateBuilding(ctx, id, input) {
         return this.config.updateBuilding(ctx, Number(id), input);
@@ -138,6 +160,50 @@ __decorate([
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [core_1.RequestContext]),
     __metadata("design:returntype", Promise)
+], CampusConfigAdminResolver.prototype, "campusSchools", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusConfig),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('name')),
+    __param(2, (0, graphql_1.Args)({ name: 'province', type: () => String, nullable: true })),
+    __param(3, (0, graphql_1.Args)({ name: 'city', type: () => String, nullable: true })),
+    __param(4, (0, graphql_1.Args)({ name: 'districts', type: () => String, nullable: true })),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, String, String, String, String]),
+    __metadata("design:returntype", Promise)
+], CampusConfigAdminResolver.prototype, "campusCreateSchool", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusConfig),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('id')),
+    __param(2, (0, graphql_1.Args)({ name: 'name', type: () => String, nullable: true })),
+    __param(3, (0, graphql_1.Args)({ name: 'enabled', type: () => Boolean, nullable: true })),
+    __param(4, (0, graphql_1.Args)({ name: 'sort', type: () => Number, nullable: true })),
+    __param(5, (0, graphql_1.Args)({ name: 'province', type: () => String, nullable: true })),
+    __param(6, (0, graphql_1.Args)({ name: 'city', type: () => String, nullable: true })),
+    __param(7, (0, graphql_1.Args)({ name: 'districts', type: () => String, nullable: true })),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, String, Boolean, Number, String, String, String]),
+    __metadata("design:returntype", Promise)
+], CampusConfigAdminResolver.prototype, "campusUpdateSchool", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusConfig),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:returntype", Promise)
+], CampusConfigAdminResolver.prototype, "campusDeleteSchool", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(permissions_1.CampusPermissions.CampusConfig),
+    __param(0, (0, core_1.Ctx)()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext]),
+    __metadata("design:returntype", Promise)
 ], CampusConfigAdminResolver.prototype, "campusZones", null);
 __decorate([
     (0, graphql_1.Query)(),
@@ -162,8 +228,9 @@ __decorate([
     __param(0, (0, core_1.Ctx)()),
     __param(1, (0, graphql_1.Args)('name')),
     __param(2, (0, graphql_1.Args)('fee')),
+    __param(3, (0, graphql_1.Args)({ name: 'schoolId', type: () => graphql_2.GraphQLID, nullable: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [core_1.RequestContext, String, Number]),
+    __metadata("design:paramtypes", [core_1.RequestContext, String, Number, Object]),
     __metadata("design:returntype", Promise)
 ], CampusConfigAdminResolver.prototype, "campusCreateZone", null);
 __decorate([
@@ -173,8 +240,9 @@ __decorate([
     __param(1, (0, graphql_1.Args)('id')),
     __param(2, (0, graphql_1.Args)({ name: 'name', type: () => String, nullable: true })),
     __param(3, (0, graphql_1.Args)({ name: 'fee', type: () => Number, nullable: true })),
+    __param(4, (0, graphql_1.Args)({ name: 'schoolId', type: () => graphql_2.GraphQLID, nullable: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [core_1.RequestContext, Object, String, Number]),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, String, Number, Object]),
     __metadata("design:returntype", Promise)
 ], CampusConfigAdminResolver.prototype, "campusUpdateZone", null);
 __decorate([
@@ -195,8 +263,12 @@ __decorate([
     __param(3, (0, graphql_1.Args)('detail', { nullable: true })),
     __param(4, (0, graphql_1.Args)('lat', { nullable: true, type: () => Number })),
     __param(5, (0, graphql_1.Args)('lng', { nullable: true, type: () => Number })),
+    __param(6, (0, graphql_1.Args)({ name: 'province', type: () => String, nullable: true })),
+    __param(7, (0, graphql_1.Args)({ name: 'city', type: () => String, nullable: true })),
+    __param(8, (0, graphql_1.Args)({ name: 'district', type: () => String, nullable: true })),
+    __param(9, (0, graphql_1.Args)({ name: 'address', type: () => String, nullable: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [core_1.RequestContext, String, Object, String, Number, Number]),
+    __metadata("design:paramtypes", [core_1.RequestContext, String, Object, String, Number, Number, String, String, String, String]),
     __metadata("design:returntype", Promise)
 ], CampusConfigAdminResolver.prototype, "campusCreateBuilding", null);
 __decorate([

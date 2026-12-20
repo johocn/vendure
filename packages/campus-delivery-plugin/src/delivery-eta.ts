@@ -27,3 +27,20 @@ export function estimateTravelMinutes(distanceMeters: number, opts: TravelEtaOpt
     if (!Number.isFinite(speed) || speed <= 0) return 0;
     return Math.max(1, Math.ceil((d * Math.max(1, factor)) / speed / 60) + Math.max(0, buffer));
 }
+
+/**
+ * 剩余出餐时间（分钟）：平均出餐时长扣除接单至今已过时间，向上取整，最小 0。
+ * 无接单时间（历史单/未开启商家确认）返回完整出餐时长，由调用方决定是否计入。
+ */
+export function prepRemainingMinutes(
+    acceptedAt: Date | string | null | undefined,
+    prepMinutes: number,
+    now = Date.now(),
+): number {
+    const prep = Number(prepMinutes);
+    if (!Number.isFinite(prep) || prep <= 0) return 0;
+    const at = acceptedAt ? new Date(acceptedAt).getTime() : NaN;
+    if (!Number.isFinite(at)) return Math.ceil(prep);
+    const elapsedMin = Math.max(0, (now - at) / 60_000);
+    return Math.max(0, Math.ceil(prep - elapsedMin));
+}

@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { ForbiddenError, ID, Order, RequestContext, TransactionalConnection, UserInputError } from '@vendure/core';
 import { CampusFulfillmentConfig } from './campus-fulfillment-config.entity';
+import { prepRemainingMinutes } from './delivery-eta';
 import { RiderTaskService } from './rider-task.service';
 
 /** 渠道未配置配送时长时的兜底承诺时长（分钟） */
 const DEFAULT_DELIVERY_MINUTES = 40;
+const DEFAULT_PREP_MINUTES = 15;
 
 /** 尚未完成支付的订单状态：其余状态一律视为已支付（含 Cancelled 单独处理） */
 const UNPAID_STATES = new Set(['Created', 'AddingItems', 'ArrangingPayment']);
@@ -226,7 +228,10 @@ export class OrderFulfillmentService {
 
         const promisedAt = await this.resolvePromisedAt(ctx, order, cf);
         const deliveredAt = cf.deliveredAt ? new Date(cf.deliveredAt) : null;
-        const eta = this.resolveEta(statusKey, rider, promisedAt, deliveredAt);
+        const prepMinutes = await this.resolvePrepMinutes(ctx);
+        const eta = this.resolveEta(statusKey, rider, promisedAt, deliveredAt, cf, prepMinutes);
+        // 骑手卡 ETA 与统一投影对齐（未取货时含剩余出餐时间）
+        if (rider && eta.source === 'rider') rider = { ...rider, etaMinutes: eta.minutes };
         const terminal = TERMINAL_KEYS.has(statusKey);
 
         return {
@@ -274,12 +279,36 @@ export class OrderFulfillmentService {
         return Number.isFinite(fromChannel) && fromChannel > 0 ? fromChannel : DEFAULT_DELIVERY_MINUTES;
     }
 
-    /** ETA：配送中优先骑手实时估算，否则用承诺时间推算剩余/超时 */
+    /** 商家平均出餐时长（渠道配置，缺省 15 分钟） */
+    private async resolvePrepMinutes(ctx: RequestContext): Promise<number> {
+        try {
+            const cfg = await this.connection
+                .getRepository(ctx, CampusFulfillmentConfig)
+                .findOne({ where: { channelId: ctx.channelId as any } });
+            const v = Number(cfg?.prepMinutes ?? NaN);
+            if (Number.isFinite(v) && v > 0) return v;
+        } catch {
+            // 配置读取失败用默认值
+        }
+        return DEFAULT_PREP_MINUTES;
+    }
+
+    /** 未取货且已记录商家接单时间时，把剩余出餐时间并入 ETA；跑腿单不计算出餐 */
+    private prepWaitMinutes(statusKey: string, cf: any, prepMinutes: number): number {
+        if (statusKey !== 'rider_assigned') return 0;
+        if (cf?.orderKind === 'errand' || cf?.fulfillmentRoute === 'R5') return 0;
+        if (!cf?.acceptedAt) return 0;
+        return prepRemainingMinutes(cf.acceptedAt, prepMinutes);
+    }
+
+    /** ETA：配送中优先骑手实时估算（未取货叠加剩余出餐时间），否则用承诺时间推算剩余/超时 */
     private resolveEta(
         statusKey: string,
         rider: any,
         promisedAt: Date | null,
         deliveredAt: Date | null,
+        cf: any,
+        prepMinutes: number,
     ): FulfillmentEta {
         const now = Date.now();
         const overdueMinutes = promisedAt ? Math.max(0, Math.ceil((now - promisedAt.getTime()) / 60_000)) : 0;
@@ -293,9 +322,11 @@ export class OrderFulfillmentService {
             Number.isFinite(riderMinutes) &&
             ['rider_assigned', 'picked_up', 'delivering'].includes(statusKey)
         ) {
+            const prep = this.prepWaitMinutes(statusKey, cf, prepMinutes);
+            const minutes = Math.max(0, riderMinutes) + prep;
             return {
-                minutes: Math.max(0, riderMinutes),
-                at: new Date(now + Math.max(0, riderMinutes) * 60_000),
+                minutes,
+                at: new Date(now + minutes * 60_000),
                 overdueMinutes,
                 source: 'rider',
             };

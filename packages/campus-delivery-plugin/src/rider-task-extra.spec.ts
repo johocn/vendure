@@ -15,7 +15,7 @@ function makeEnv(opts: { order?: any; rider?: any; building?: any } = {}) {
     } as any;
     const svc = new RiderTaskService(
         conn,
-        { assertApprovedRider: vi.fn().mockResolvedValue({ id: 7 }) } as any,
+        { assertApprovedRider: vi.fn().mockResolvedValue({ id: 7 }), requireApprovedRider: vi.fn().mockResolvedValue({ id: 7 }) } as any,
         { adjust: vi.fn() } as any,
         { backToHall: vi.fn().mockResolvedValue(undefined) } as any,
         { user: vi.fn() } as any,
@@ -197,7 +197,7 @@ describe('RiderTaskService.transfer', () => {
         const hall = { backToHall: vi.fn().mockResolvedValue(true) };
         const svc = new RiderTaskService(
             conn,
-            { assertApprovedRider: vi.fn().mockResolvedValue({ id: 7 }) } as any,
+            { assertApprovedRider: vi.fn().mockResolvedValue({ id: 7 }), requireApprovedRider: vi.fn().mockResolvedValue({ id: 7 }) } as any,
             { adjust: vi.fn() } as any,
             hall as any,
             { user: vi.fn() } as any,

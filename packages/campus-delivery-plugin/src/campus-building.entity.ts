@@ -11,6 +11,11 @@ export class CampusBuilding extends VendureEntity {
     @Column({ type: 'double precision', nullable: true }) lng: number;
     @Column('int') zoneId: ID;
     @Column('int') channelId: ID;
+    // 标准地址（与快递/外卖地址同构）：C 端选中楼栋时自动回填省/市/区与详细地址，可人工维护；历史数据可空
+    @Column({ nullable: true }) province: string;
+    @Column({ nullable: true }) city: string;
+    @Column({ nullable: true }) district: string;
+    @Column({ nullable: true }) address: string;
     constructor(input?: DeepPartial<CampusBuilding>) {
         super(input);
     }

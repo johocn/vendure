@@ -114,7 +114,8 @@ export class HallShopResolver {
     }
 
     private async rejectAssignment(ctx: RequestContext, orderId: ID) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        // 拒单是在途履约（把已派给本人的单退回大厅），不因信用分不足被拒
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const order = await this.connection.getRepository(ctx, Order).findOne({ where: { id: orderId as any } });
         const cf = order?.customFields as any;
         if (!order || cf.deliveryStaffId !== String(rider.id) || cf.deliveryStatus !== 'assigned') {
@@ -130,8 +131,9 @@ export class HallShopResolver {
     @Query()
     @Allow(Permission.Authenticated)
     async campusHall(@Ctx() ctx: RequestContext) {
-        // F4 收敛信息暴露面：大厅仅对已认证骑手开放（防匿名拉取全渠道单号/金额/楼栋）
-        await this.riderService.assertApprovedRider(ctx);
+        // F4 收敛信息暴露面：大厅仅对已认证骑手开放（防匿名拉取全渠道单号/金额/楼栋）。
+        // 低信用分骑手仍可查看大厅（只读），抢单入口另行校验「可接新单」资格。
+        await this.riderService.requireApprovedRider(ctx);
         return this.grab.hall(ctx);
     }
 
@@ -139,7 +141,7 @@ export class HallShopResolver {
     @Query()
     @Allow(Permission.Authenticated)
     async campusHallAll(@Ctx() ctx: RequestContext) {
-        await this.riderService.assertApprovedRider(ctx);
+        await this.riderService.requireApprovedRider(ctx);
         return this.grab.hallAll(ctx);
     }
 
@@ -155,14 +157,23 @@ export class HallShopResolver {
     @Allow(Permission.Owner)
     async campusSetDeliveryTarget(
         @Ctx() ctx: RequestContext,
-        @Args('zoneId') zoneId: ID,
-        @Args('buildingId') buildingId: ID,
+        @Args({ name: 'zoneId', type: () => GraphQLID, nullable: true }) zoneId?: ID,
+        @Args({ name: 'buildingId', type: () => GraphQLID, nullable: true }) buildingId?: ID,
         @Args({ name: 'route', type: () => String, nullable: true }) route?: 'R1' | 'R2' | 'R3',
         @Args({ name: 'slotId', type: () => Int, nullable: true }) slotId?: number,
+        @Args({ name: 'detail', type: () => String, nullable: true }) detail?: string,
     ) {
         // 外卖业务要求注册用户购买：游客会话没有 activeUserId，直接拦截在结算写配送目标这一步
         if (!ctx.activeUserId) throw new UserInputError('外卖下单需先注册并登录');
-        return this.config.setDeliveryTarget(ctx, Number(zoneId), Number(buildingId), route, slotId);
+        // 校内地址传校区/楼栋（R1 两段）；校外地址都不传，只传 R3 单段直送 + 送达地址文本
+        return this.config.setDeliveryTarget(
+            ctx,
+            zoneId != null ? Number(zoneId) : null,
+            buildingId != null ? Number(buildingId) : null,
+            route,
+            slotId,
+            detail,
+        );
     }
 
     @Query()
@@ -172,7 +183,7 @@ export class HallShopResolver {
         @Args('skip', { nullable: true }) skip?: number,
         @Args('take', { nullable: true }) take?: number,
     ) {
-        const rider = await this.riderService.assertApprovedRider(ctx);
+        const rider = await this.riderService.requireApprovedRider(ctx);
         const safeSkip = Math.max(0, skip ?? 0);
         const safeTake = Math.min(Math.max(take ?? 20, 1), 200);
         return this.connection

@@ -25,9 +25,10 @@ export class RiderShopResolver {
         @Args('studentNo') studentNo: string,
         @Args('campus') campus: string,
         @Args('idImg', { nullable: true }) idImg?: string,
+        @Args('studentCardImg', { nullable: true }) studentCardImg?: string,
         @Args('healthCertImg', { nullable: true }) healthCertImg?: string,
     ) {
-        return this.riderService.applyRider(ctx, { realName, studentNo, campus, idImg, healthCertImg });
+        return this.riderService.applyRider(ctx, { realName, studentNo, campus, idImg, studentCardImg, healthCertImg });
     }
 
     @Query()
@@ -104,6 +105,13 @@ export class RiderShopResolver {
     async campusZones(@Ctx() ctx: RequestContext) {
         const zones = await this.configService.listZones(ctx);
         return quoteZonesForShop(this.connection, ctx.channelId as ID, zones as any[]);
+    }
+
+    /** 公开只读：C 端地址选择学校（学校 → 校区(campusZones.schoolId) → 楼栋） */
+    @Query()
+    @Allow(Permission.Public)
+    async campusSchools(@Ctx() ctx: RequestContext) {
+        return this.configService.listSchools(ctx, true);
     }
 
     @Query()
