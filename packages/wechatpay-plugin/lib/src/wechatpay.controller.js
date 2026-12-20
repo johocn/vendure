@@ -56,6 +56,7 @@ const core_1 = require("@vendure/core");
 // 断开循环依赖（同 wechatpay-handler.ts 注释）：从叶子模块导入，不经 cjk 主入口
 const payment_config_1 = require("@vendure/cjk-plugin/lib/src/payment/payment-config");
 const constants_1 = require("./constants");
+const wechatpay_service_1 = require("./wechatpay.service");
 const wechatpay_settlement_1 = require("./wechatpay-settlement");
 /** 可预期的回调拒绝：统一映射到微信可识别的失败响应 + 结构化日志 */
 class NotifyReject extends Error {
@@ -67,13 +68,14 @@ class NotifyReject extends Error {
     }
 }
 let WechatpayController = class WechatpayController {
-    constructor(options, orderService, channelService, connection, requestContextService, settlementRegistry) {
+    constructor(options, orderService, channelService, connection, requestContextService, settlementRegistry, wechatpayService) {
         this.options = options;
         this.orderService = orderService;
         this.channelService = channelService;
         this.connection = connection;
         this.requestContextService = requestContextService;
         this.settlementRegistry = settlementRegistry;
+        this.wechatpayService = wechatpayService;
     }
     ctxFor(channel) {
         return new core_1.RequestContext({
@@ -224,7 +226,7 @@ let WechatpayController = class WechatpayController {
      * 结算类前缀（CS-/BP- 等）优先走注册器；否则按全局订单号查 order.channels，
      * 并与「凭证试解成功的渠道集合」取交集，交集为空即拒绝（防跨渠道结算）。
      */
-    async resolveChannelForOutTradeNo(baseCtx, outTradeNo, matchedChannelIds) {
+    async resolveChannelForOutTradeNo(baseCtx, outTradeNo, matchedChannelIds, matchedCredentials = []) {
         var _a;
         const uniqueMatched = Array.from(new Set(matchedChannelIds));
         const settlement = this.settlementRegistry.find(outTradeNo);
@@ -266,11 +268,25 @@ let WechatpayController = class WechatpayController {
             });
         }
         if (intersection.length > 1) {
-            // 订单同时挂多个渠道且这些渠道凭证都能解密（共享商户号）：无法唯一判定时不冒险结算
-            throw new NotifyReject('AMBIGUOUS_CHANNEL', 500, {
+            // 订单同时挂多个渠道且这些渠道凭证都能解密（共享商户号）。
+            // 若命中的凭证属于同一商户（appId+mchId 完全一致），资金归属不存在歧义，
+            // 只是「结算时挂哪个渠道」的归属问题：此时按订单自身的渠道顺序取第一个归属渠道，
+            // 否则付款成功也会因拒绝结算导致订单永远停在 PaymentAuthorized（既不退款也不可取消）。
+            const sameMerchant = matchedCredentials.length > 0
+                && matchedCredentials.every(c => c.appId === matchedCredentials[0].appId && c.mchId === matchedCredentials[0].mchId);
+            if (!sameMerchant) {
+                throw new NotifyReject('AMBIGUOUS_CHANNEL', 500, {
+                    outTradeNo,
+                    matchedChannelIds: uniqueMatched,
+                    orderChannelIds,
+                });
+            }
+            this.logNotify('warn', 'AMBIGUOUS_CHANNEL_RESOLVED', {
                 outTradeNo,
                 matchedChannelIds: uniqueMatched,
                 orderChannelIds,
+                chosenChannelId: Number(intersection[0].id),
+                merchant: `${matchedCredentials[0].appId}/${matchedCredentials[0].mchId}`,
             });
         }
         return intersection[0];
@@ -339,7 +355,36 @@ let WechatpayController = class WechatpayController {
         }
         if (settledCount === 0) {
             this.logNotify('info', 'NO_AUTHORIZED_PAYMENT', Object.assign(Object.assign({}, trace), { orderCode, channelId: Number(ctx.channelId), payments: payments.map(p => ({ paymentId: p.id, state: p.state })) }));
+            await this.autoRefundCancelledOrder(ctx, order, expectedAmountCents, trace);
         }
+    }
+    /**
+     * 「已取消但已收款」兜底补退款。
+     *
+     * 生产实况（商户单号 2X9CU1QMRC3ABU9K，15:22 支付 / 15:23 取消）：顾客在支付已授权、
+     * 回调尚未到达时取消订单，取消逻辑把 payment 置为 Cancelled；随后 TRANSACTION.SUCCESS 回调
+     * 找不到 Authorized 支付，旧逻辑直接 200 丢弃 —— 钱被扣走却没人退。
+     *
+     * 现在：回调确认微信已收款、但订单已是 Cancelled 时，用与「顾客自助重发」完全相同的
+     * out_refund_no（AUTO-订单号）发起幂等退款；失败抛 500 让微信按重试策略继续投递，
+     * 因退款编号固定，重投不会重复退款。
+     */
+    async autoRefundCancelledOrder(ctx, order, paidCents, trace) {
+        if (order.state !== 'Cancelled') {
+            // 未取消且无 Authorized 支付：可能已结算过（重复通知），无需退款
+            this.logNotify('info', 'AUTO_REFUND_SKIPPED', Object.assign(Object.assign({}, trace), { orderCode: order.code, orderState: order.state }));
+            return;
+        }
+        const result = await this.wechatpayService.refundCancelledOrder(ctx, order.code, {
+            amount: paidCents,
+        });
+        const fields = Object.assign(Object.assign({}, trace), { orderCode: order.code, channelId: Number(ctx.channelId), status: result.status, refundId: result.refundId, outRefundNo: result.outRefundNo, amount: result.amount });
+        if (result.status === 'failed') {
+            // 抛错让微信重投（out_refund_no 固定，重投幂等）
+            this.logNotify('error', 'AUTO_REFUND_FAILED', Object.assign(Object.assign({}, fields), { detail: result.message }));
+            throw new NotifyReject('AUTO_REFUND_FAILED', 500, fields);
+        }
+        this.logNotify('info', result.status === 'already' ? 'AUTO_REFUND_EXISTS' : 'AUTO_REFUND_DONE', Object.assign(Object.assign({}, fields), { detail: result.message }));
     }
     /**
      * 生产环境：V3 通知验签 + AES-GCM 解密
@@ -427,7 +472,7 @@ let WechatpayController = class WechatpayController {
             if (((_b = decrypted.amount) === null || _b === void 0 ? void 0 : _b.currency) && decrypted.amount.currency !== 'CNY') {
                 throw new NotifyReject('CURRENCY_MISMATCH', 500, Object.assign(Object.assign({}, trace), { currency: decrypted.amount.currency }));
             }
-            const channel = await this.resolveChannelForOutTradeNo(baseCtx, outTradeNo, matchedChannelIds);
+            const channel = await this.resolveChannelForOutTradeNo(baseCtx, outTradeNo, matchedChannelIds, matches.map(m => m.credential));
             const ctx = this.ctxFor(channel);
             this.logNotify('info', 'RESOLVED', Object.assign(Object.assign({}, trace), { eventType, channelId: Number(channel.id), matchedChannelIds, source: matches[0].credential.source, methodCode: matches[0].credential.methodCode, amount: amountTotal }));
             await this.routeSettlement(ctx, outTradeNo, transactionId, amountTotal, Object.assign(Object.assign({}, trace), { channelId: Number(channel.id) }));
@@ -556,6 +601,7 @@ exports.WechatpayController = WechatpayController = __decorate([
         core_1.ChannelService,
         core_1.TransactionalConnection,
         core_1.RequestContextService,
-        wechatpay_settlement_1.WechatpaySettlementRegistry])
+        wechatpay_settlement_1.WechatpaySettlementRegistry,
+        wechatpay_service_1.WechatpayService])
 ], WechatpayController);
 //# sourceMappingURL=wechatpay.controller.js.map

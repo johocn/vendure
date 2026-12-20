@@ -103,8 +103,16 @@ exports.WechatpayPlugin = WechatpayPlugin = WechatpayPlugin_1 = __decorate([
                 openid: String
                 description: String
             }
+            type WechatpayOrderRefundResult {
+                status: String!
+                refundId: String
+                outRefundNo: String
+                amount: Int
+                message: String
+            }
             extend type Mutation {
                 wechatpayCreatePayment(input: WechatpayPaymentInput!): WechatpayCreatePaymentResult!
+                wechatpayRequestOrderRefund(orderId: ID!): WechatpayOrderRefundResult!
             }
         `,
             resolvers: [wechatpay_shop_resolver_1.WechatpayShopResolver],

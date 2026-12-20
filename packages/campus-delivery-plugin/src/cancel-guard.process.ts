@@ -1,7 +1,8 @@
 import { OrderProcess, UserInputError } from '@vendure/core';
 
-/** 已进入履约的配送状态：用户侧不可再自助取消（后台/系统强制路径不受限） */
-const IN_FLIGHT_HALL_STATUSES = ['grabbed', 'third_party', 'owned_dispatched', 'merchant_delivering'];
+/** 已进入「在路上」的履约状态：用户侧不可再自助取消（后台/系统强制路径不受限）。
+ *  grabbed / owned_dispatched 只是骑手已接单、尚未取货，仍允许顾客取消（未取货即可退）。 */
+const IN_FLIGHT_HALL_STATUSES = ['third_party', 'merchant_delivering'];
 const IN_FLIGHT_THIRD_PARTY_STATES = ['accepted', 'pickup'];
 
 /** 强制取消标记：由受控入口（campusForceCancelOrder）在调用 cancelOrder 前写入同一 ctx，
@@ -43,12 +44,12 @@ export const campusCancelGuardProcess: OrderProcess<any> = {
         }
 
         if (ctx.apiType !== 'shop') return;
-        const deliveryInFlight = cf.deliveryStatus === 'assigned' || cf.deliveryStatus === 'in_progress';
+        const deliveryInFlight = cf.deliveryStatus === 'in_progress' || cf.deliveryStatus === 'delivered';
         // 已取餐（pickedUpAt）即餐在骑手手上：即使 deliveryStatus 被异常清空也必须锁死自助取消
         const pickedUp = !!cf.pickedUpAt;
         const thirdPartyInFlight = IN_FLIGHT_THIRD_PARTY_STATES.includes(String(cf.thirdPartyState ?? ''));
         if (deliveryInFlight || pickedUp || thirdPartyInFlight || IN_FLIGHT_HALL_STATUSES.includes(String(cf.hallStatus ?? ''))) {
-            throw new UserInputError('骑手已接单或配送中，无法取消，请联系客服或申请售后');
+            throw new UserInputError('骑手已取餐或配送中，无法取消，请联系客服或申请售后');
         }
     },
 };

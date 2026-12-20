@@ -3,9 +3,14 @@ import {
     ChannelService,
     Customer,
     CustomerService,
+    EntityNotFoundError,
     ID,
     Logger,
+    Order,
+    OrderService,
+    Payment,
     PaymentMethodService,
+    Refund,
     RequestContext,
     TransactionalConnection,
     UserInputError,
@@ -71,6 +76,18 @@ export interface BarePaymentResult {
     payUrl?: string;
 }
 
+/** 已取消订单补退款的结果态 */
+export type OrderRefundStatus = 'success' | 'processing' | 'already' | 'no_need' | 'failed';
+
+export interface OrderRefundResult {
+    status: OrderRefundStatus;
+    refundId?: string;
+    outRefundNo?: string;
+    /** 本次退款金额（分） */
+    amount?: number;
+    message?: string;
+}
+
 /**
  * 进程内 WechatpayService 引用（沿用本项目 `setWechatpayGateway` / `getPaymentOverride`
  * 的注册模式），供支付 handler 与其它插件在无 DI 上下文处推导 openid。
@@ -105,6 +122,7 @@ export class WechatpayService {
         private paymentMethodService: PaymentMethodService,
         private connection: TransactionalConnection,
         private customerService: CustomerService,
+        private orderService: OrderService,
     ) {}
 
     /**
@@ -324,5 +342,151 @@ export class WechatpayService {
         const data = r?.data ?? null;
         if (!data?.out_refund_no) return null;
         return { refundId: data.refund_id, outRefundNo: data.out_refund_no, status: data.status };
+    }
+
+    /**
+     * 已取消订单的补退款（微信）。
+     *
+     * 背景（生产实况 2X9CU1QMRC3ABU9K）：顾客在「支付已授权、尚未结算」的窗口内取消订单，
+     * 取消逻辑会把在线支付记录直接置为 Cancelled；若微信侧其实已扣款、成功回调稍后才到，
+     * 回调会因「无 Authorized 支付」被跳过 —— 钱既不结算也不退。
+     *
+     * 本方法是幂等补退款：out_refund_no 固定 `AUTO-<订单号>`，
+     * 微信回调兜底、顾客自助重发、人工补偿三处共用同一编号，
+     * 重复调用只会命中同一笔退款（微信侧按 out_refund_no 幂等）。
+     */
+    async refundCancelledOrder(
+        ctx: RequestContext,
+        orderCode: string,
+        opts?: { amount?: number },
+    ): Promise<OrderRefundResult> {
+        const order = await this.orderService.findOneByCode(ctx, orderCode, ['payments']);
+        if (!order) {
+            throw new EntityNotFoundError('Order', orderCode);
+        }
+        const outRefundNo = `AUTO-${order.code}`;
+        const wechatPayments = (order.payments ?? []).filter(p =>
+            /^wechatpay/i.test(String(p.method ?? '')),
+        );
+        if (wechatPayments.length === 0) {
+            return { status: 'no_need', outRefundNo, message: '该订单无微信支付记录' };
+        }
+
+        // 已通过常规退款流程退掉的部分（refund 表，排除 Failed）不能重复退
+        const refundedSum = await this.connection
+            .getRepository(ctx, Refund)
+            .createQueryBuilder('r')
+            .select('COALESCE(SUM(r.total), 0)', 'sum')
+            .where('r.paymentId IN (:...ids)', { ids: wechatPayments.map(p => p.id) })
+            .andWhere('r.state <> :failed', { failed: 'Failed' })
+            .getRawOne();
+        const paidSum = wechatPayments.reduce((s, p) => s + Number(p.amount ?? 0), 0);
+        const remaining = paidSum - Number(refundedSum?.sum ?? 0);
+        if (remaining <= 0) {
+            return { status: 'already', outRefundNo, amount: 0, message: '该订单已全额退款' };
+        }
+
+        // 单笔微信 transaction 可退上限即该支付金额，取金额最大的一笔作为退款对象
+        const payment = wechatPayments
+            .slice()
+            .sort((a, b) => Number(b.amount ?? 0) - Number(a.amount ?? 0))[0];
+        // 凭证按该支付记录自身的方法 code 取（多端多商户：wechatpay-mp / wechatpay-h5 / wechatpay-jsapi
+        // 各自 appid 不同，取错方法会 401 或商户号不匹配）
+        const methodCode = String(payment.method ?? '') || undefined;
+        const amount = Math.min(opts?.amount ?? remaining, Number(payment.amount ?? 0), remaining);
+
+        // 幂等前置：同编号退款已存在（上次请求已受理/已到账）直接返回，不再重发
+        let existing: BareRefundResult | null = null;
+        try {
+            existing = await this.findBareRefund(ctx, outRefundNo, methodCode);
+        } catch (e: any) {
+            Logger.warn(`查询微信退款记录失败 ${outRefundNo}: ${e?.message ?? e}`, loggerCtx);
+        }
+        if (existing) {
+            const status = this.mapWxRefundStatus(existing.status);
+            await this.markPaymentRefunded(ctx, payment, {
+                outRefundNo,
+                refundId: existing.refundId,
+                amount,
+                status,
+            });
+            return {
+                status,
+                refundId: existing.refundId,
+                outRefundNo,
+                amount,
+                message: status === 'success' ? '退款已到账' : '退款已受理，正在退回',
+            };
+        }
+
+        try {
+            const res = await this.refundBarePayment(ctx, {
+                outTradeNo: order.code,
+                outRefundNo,
+                refund: amount,
+                total: Number(payment.amount ?? amount),
+                reason: `Order ${order.code} cancelled`,
+                methodCode,
+            });
+            const status = this.mapWxRefundStatus(res.status);
+            await this.markPaymentRefunded(ctx, payment, {
+                outRefundNo,
+                refundId: res.refundId,
+                amount,
+                status,
+            });
+            Logger.info(
+                `已取消订单补退款 order=${order.code} outRefundNo=${outRefundNo} refundId=${res.refundId} amount=${amount} status=${res.status}`,
+                loggerCtx,
+            );
+            return {
+                status,
+                refundId: res.refundId,
+                outRefundNo,
+                amount,
+                message: status === 'success' ? '退款已到账' : '退款已受理，正在退回',
+            };
+        } catch (e: any) {
+            const detail = String(e?.message ?? e);
+            // 微信侧无该订单/未支付：说明钱根本没收到，无需退款
+            if (/ORDERNOTEXIST|NOTPAY|ORDER_CLOSED|订单不存在|未支付|已关闭/i.test(detail)) {
+                return { status: 'no_need', outRefundNo, amount, message: '未查询到该订单的收款记录，无需退款' };
+            }
+            Logger.error(`已取消订单补退款失败 order=${order.code}: ${detail.slice(0, 300)}`, loggerCtx);
+            return { status: 'failed', outRefundNo, amount, message: detail.slice(0, 300) };
+        }
+    }
+
+    /** 微信退款状态 → 业务状态（SUCCESS 到账 / PROCESSING 受理中 / 其余视为失败） */
+    private mapWxRefundStatus(wxStatus?: string): OrderRefundStatus {
+        const s = String(wxStatus ?? '').toUpperCase();
+        if (s === 'SUCCESS') return 'success';
+        if (s === 'PROCESSING') return 'processing';
+        return 'failed';
+    }
+
+    /** 把补退款结果写进 payment.metadata.wechatRefund：管理端可见，C 端据此判断「已退款」不重复展示入口 */
+    private async markPaymentRefunded(
+        ctx: RequestContext,
+        payment: Payment,
+        info: { outRefundNo: string; refundId?: string; amount: number; status: OrderRefundStatus },
+    ): Promise<void> {
+        try {
+            await this.connection.getRepository(ctx, Payment).update(payment.id, {
+                metadata: {
+                    ...((payment.metadata as any) ?? {}),
+                    wechatRefund: {
+                        outRefundNo: info.outRefundNo,
+                        refundId: info.refundId,
+                        amount: info.amount,
+                        status: info.status,
+                        at: new Date().toISOString(),
+                    },
+                },
+            });
+        } catch (e: any) {
+            // 只影响展示，不影响退款本身，失败仅记日志
+            Logger.warn(`写入退款标记失败 payment#${payment.id}: ${e?.message ?? e}`, loggerCtx);
+        }
     }
 }

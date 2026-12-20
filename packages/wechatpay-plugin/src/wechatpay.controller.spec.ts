@@ -78,6 +78,7 @@ function makeController(opts: {
     paymentRow?: any;
     settleImpl?: (...args: any[]) => Promise<any>;
     registry?: any;
+    refundImpl?: (...args: any[]) => Promise<any>;
 } = {}) {
     const {
         devBypass = true,
@@ -134,6 +135,15 @@ function makeController(opts: {
         }),
     };
 
+    const wechatpayService = {
+        refundCancelledOrder: vi
+            .fn()
+            .mockImplementation(
+                opts.refundImpl ??
+                    (async () => ({ status: 'success', refundId: 'RID1', outRefundNo: 'AUTO-ORD1', amount: 1000 })),
+            ),
+    };
+
     const ctrl = new WechatpayController(
         { devBypass } as any,
         orderService as any,
@@ -141,8 +151,17 @@ function makeController(opts: {
         connection as any,
         requestContextService as any,
         settlement as any,
+        wechatpayService as any,
     );
-    return { ctrl, settlement, orderService, connection, channelService, requestContextService };
+    return {
+        ctrl,
+        settlement,
+        orderService,
+        connection,
+        channelService,
+        requestContextService,
+        wechatpayService,
+    };
 }
 
 const devReq = { query: { outTradeNo: 'ORD1' }, headers: {}, hostname: 'localhost' } as any;
@@ -384,6 +403,42 @@ describe('正式回调 notify：按 out_trade_no 反查渠道（不依赖 Host�
         expect(orderService.settlePayment).not.toHaveBeenCalled();
     });
 
+    it('订单挂多渠道但凭证同属一个商户：按订单首个渠道结算，不再 500 AMBIGUOUS_CHANNEL', async () => {
+        // 生产实况：外卖店铺单同时挂 t21 + 默认渠道，所有渠道共用同一商户号，
+        // 旧逻辑一律拒绝结算，导致付款成功也永远停在 PaymentAuthorized（无法退款/取消）
+        const channels = [
+            ...baseChannels,
+            {
+                id: 1,
+                code: '__default_channel__',
+                customFields: {
+                    payConfig: {
+                        wechatpayJson: JSON.stringify({
+                            appId: 'appid-t1',
+                            mchId: 'mch-1',
+                            apiKey: 'key-t1',
+                            publicKey: 'pk',
+                            privateKey: 'priv',
+                            serialNo: 'serial',
+                        }),
+                    },
+                },
+            },
+        ];
+        const { ctrl, orderService } = makeController({
+            channels,
+            order: { code: 'ORD1', channels: [{ id: 7, code: 't1' }, { id: 1, code: '__default_channel__' }] },
+            payments: [{ id: 7, state: 'Authorized', amount: 1000 }],
+        });
+        const res = makeRes();
+        await ctrl.notify({ headers: notifyHeaders } as any, res, notifyBody);
+        const ctx = orderService.findOneByCode.mock.calls[0][0];
+        expect(ctx.channelId).toBe(7);
+        expect(orderService.settlePayment).toHaveBeenCalledWith(expect.anything(), 7);
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'SUCCESS' }));
+    });
+
     it('订单不存在：返回 500 ORDER_NOT_FOUND（不静默 200）', async () => {
         const { ctrl, orderService } = makeController({ channels: baseChannels, order: null });
         const res = makeRes();
@@ -459,5 +514,91 @@ describe('正式回调 notify：按 out_trade_no 反查渠道（不依赖 Host�
         const res = makeRes();
         await ctrl.notify({ headers: {} } as any, res, notifyBody);
         expect(res.status).toHaveBeenCalledWith(400);
+    });
+});
+
+describe('已取消订单收到成功回调：自动补退款兜底', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        wxState.apiKey = 'key-t1';
+        wxState.forceSdkFail = false;
+        wxState.decrypted = {
+            out_trade_no: 'ORD1',
+            transaction_id: 'TX1',
+            appid: 'appid-t1',
+            mchid: 'mch-1',
+            trade_state: 'SUCCESS',
+            amount: { total: 300, currency: 'CNY' },
+        };
+    });
+
+    const channels = [
+        {
+            id: 7,
+            code: 't1',
+            customFields: {
+                payConfig: {
+                    wechatpayJson: JSON.stringify({
+                        appId: 'appid-t1',
+                        mchId: 'mch-1',
+                        apiKey: 'key-t1',
+                        publicKey: 'pk',
+                        privateKey: 'priv',
+                        serialNo: 'serial',
+                    }),
+                },
+            },
+        },
+    ];
+    // 生产实况：取消时 payment 已被置 Cancelled，订单 Cancelled
+    const cancelledOrder = {
+        code: 'ORD1',
+        state: 'Cancelled',
+        channels: [{ id: 7, code: 't1' }],
+    };
+    const cancelledPayments = [{ id: 87, state: 'Cancelled', amount: 300, method: 'wechatpay-jsapi' }];
+
+    it('订单已取消且无 Authorized 支付：按回调金额发起幂等补退款并 200', async () => {
+        const { ctrl, wechatpayService } = makeController({
+            channels,
+            order: cancelledOrder,
+            payments: cancelledPayments,
+        });
+        const res = makeRes();
+        await ctrl.notify({ headers: notifyHeaders } as any, res, notifyBody);
+        expect(wechatpayService.refundCancelledOrder).toHaveBeenCalledWith(
+            expect.anything(),
+            'ORD1',
+            { amount: 300 },
+        );
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'SUCCESS' }));
+    });
+
+    it('补退款失败：返回 500 AUTO_REFUND_FAILED，交给微信重投', async () => {
+        const { ctrl } = makeController({
+            channels,
+            order: cancelledOrder,
+            payments: cancelledPayments,
+            refundImpl: async () => ({ status: 'failed', message: 'wechat 500' }),
+        });
+        const res = makeRes();
+        await ctrl.notify({ headers: notifyHeaders } as any, res, notifyBody);
+        expect(res.status).toHaveBeenCalledWith(500);
+        expect(res.json).toHaveBeenCalledWith(
+            expect.objectContaining({ code: 'FAIL', message: 'AUTO_REFUND_FAILED' }),
+        );
+    });
+
+    it('订单未取消（重复通知已结算）：不触发补退款', async () => {
+        const { ctrl, wechatpayService } = makeController({
+            channels,
+            order: { code: 'ORD1', state: 'PaymentSettled', channels: [{ id: 7, code: 't1' }] },
+            payments: [{ id: 7, state: 'Settled', amount: 300, method: 'wechatpay-jsapi' }],
+        });
+        const res = makeRes();
+        await ctrl.notify({ headers: notifyHeaders } as any, res, notifyBody);
+        expect(wechatpayService.refundCancelledOrder).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(200);
     });
 });

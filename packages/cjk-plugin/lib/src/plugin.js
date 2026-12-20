@@ -2791,6 +2791,18 @@ exports.CjkPlugin = CjkPlugin = CjkPlugin_1 = __decorate([
                     myOrders(options: OrderListOptions): OrderList!
                 }
 
+                # ===== C 端「我的订单」跨渠道聚合 =====
+                # myOrders 按 ctx.channelId 过滤，C 端「我的订单」只能看到当前店铺的订单；
+                # 本字段按顾客维度跨全部渠道查询（多店铺/外卖/默认店混排），订单来源店铺由下方字段回填。
+                # 字段值由 resolver 直接写在 Order 实体属性上，走 GraphQL 默认 fieldResolver，无需自定义字段解析器。
+                extend type Order {
+                    channelCode: String
+                    channelName: String
+                }
+                extend type Query {
+                    myOrdersAcrossChannels(options: OrderListOptions): OrderList!
+                }
+
                 # ===== C 端「取消订单」 =====
                 # core 的 cancelOrder 仅在 admin-api（shop-api 无同名 mutation），此处补齐顾客自助取消：
                 # 仅本人 + 未支付/未履约状态，服务层做归属与状态校验并释放库存分配。

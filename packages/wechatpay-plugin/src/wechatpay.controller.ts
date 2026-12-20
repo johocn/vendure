@@ -21,6 +21,7 @@ import type { WechatpayCredentials } from '@vendure/cjk-plugin';
 
 import { WECHATPAY_PLUGIN_OPTIONS, loggerCtx } from './constants';
 import { WechatpayPluginOptions } from './types';
+import { WechatpayService } from './wechatpay.service';
 import { WechatpaySettlementRegistry } from './wechatpay-settlement';
 
 /** 回调解密后的最小字段集（仅用于类型约束，不做业务透传） */
@@ -74,6 +75,7 @@ export class WechatpayController {
         private connection: TransactionalConnection,
         private requestContextService: RequestContextService,
         private settlementRegistry: WechatpaySettlementRegistry,
+        private wechatpayService: WechatpayService,
     ) {}
 
     private ctxFor(channel: Channel): RequestContext {
@@ -234,6 +236,7 @@ export class WechatpayController {
         baseCtx: RequestContext,
         outTradeNo: string,
         matchedChannelIds: number[],
+        matchedCredentials: NotifyCredential[] = [],
     ): Promise<Channel> {
         const uniqueMatched = Array.from(new Set(matchedChannelIds));
         const settlement = this.settlementRegistry.find(outTradeNo);
@@ -277,11 +280,27 @@ export class WechatpayController {
             });
         }
         if (intersection.length > 1) {
-            // 订单同时挂多个渠道且这些渠道凭证都能解密（共享商户号）：无法唯一判定时不冒险结算
-            throw new NotifyReject('AMBIGUOUS_CHANNEL', 500, {
+            // 订单同时挂多个渠道且这些渠道凭证都能解密（共享商户号）。
+            // 若命中的凭证属于同一商户（appId+mchId 完全一致），资金归属不存在歧义，
+            // 只是「结算时挂哪个渠道」的归属问题：此时按订单自身的渠道顺序取第一个归属渠道，
+            // 否则付款成功也会因拒绝结算导致订单永远停在 PaymentAuthorized（既不退款也不可取消）。
+            const sameMerchant = matchedCredentials.length > 0
+                && matchedCredentials.every(
+                    c => c.appId === matchedCredentials[0].appId && c.mchId === matchedCredentials[0].mchId,
+                );
+            if (!sameMerchant) {
+                throw new NotifyReject('AMBIGUOUS_CHANNEL', 500, {
+                    outTradeNo,
+                    matchedChannelIds: uniqueMatched,
+                    orderChannelIds,
+                });
+            }
+            this.logNotify('warn', 'AMBIGUOUS_CHANNEL_RESOLVED', {
                 outTradeNo,
                 matchedChannelIds: uniqueMatched,
                 orderChannelIds,
+                chosenChannelId: Number(intersection[0].id),
+                merchant: `${matchedCredentials[0].appId}/${matchedCredentials[0].mchId}`,
             });
         }
         return intersection[0];
@@ -397,7 +416,57 @@ export class WechatpayController {
                 channelId: Number(ctx.channelId),
                 payments: payments.map(p => ({ paymentId: p.id, state: p.state })),
             });
+            await this.autoRefundCancelledOrder(ctx, order, expectedAmountCents, trace);
         }
+    }
+
+    /**
+     * 「已取消但已收款」兜底补退款。
+     *
+     * 生产实况（商户单号 2X9CU1QMRC3ABU9K，15:22 支付 / 15:23 取消）：顾客在支付已授权、
+     * 回调尚未到达时取消订单，取消逻辑把 payment 置为 Cancelled；随后 TRANSACTION.SUCCESS 回调
+     * 找不到 Authorized 支付，旧逻辑直接 200 丢弃 —— 钱被扣走却没人退。
+     *
+     * 现在：回调确认微信已收款、但订单已是 Cancelled 时，用与「顾客自助重发」完全相同的
+     * out_refund_no（AUTO-订单号）发起幂等退款；失败抛 500 让微信按重试策略继续投递，
+     * 因退款编号固定，重投不会重复退款。
+     */
+    private async autoRefundCancelledOrder(
+        ctx: RequestContext,
+        order: Order,
+        paidCents: number | undefined,
+        trace: Record<string, unknown>,
+    ): Promise<void> {
+        if (order.state !== 'Cancelled') {
+            // 未取消且无 Authorized 支付：可能已结算过（重复通知），无需退款
+            this.logNotify('info', 'AUTO_REFUND_SKIPPED', {
+                ...trace,
+                orderCode: order.code,
+                orderState: order.state,
+            });
+            return;
+        }
+        const result = await this.wechatpayService.refundCancelledOrder(ctx, order.code, {
+            amount: paidCents,
+        });
+        const fields = {
+            ...trace,
+            orderCode: order.code,
+            channelId: Number(ctx.channelId),
+            status: result.status,
+            refundId: result.refundId,
+            outRefundNo: result.outRefundNo,
+            amount: result.amount,
+        };
+        if (result.status === 'failed') {
+            // 抛错让微信重投（out_refund_no 固定，重投幂等）
+            this.logNotify('error', 'AUTO_REFUND_FAILED', { ...fields, detail: result.message });
+            throw new NotifyReject('AUTO_REFUND_FAILED', 500, fields);
+        }
+        this.logNotify('info', result.status === 'already' ? 'AUTO_REFUND_EXISTS' : 'AUTO_REFUND_DONE', {
+            ...fields,
+            detail: result.message,
+        });
     }
 
     /**
@@ -510,7 +579,12 @@ export class WechatpayController {
                 });
             }
 
-            const channel = await this.resolveChannelForOutTradeNo(baseCtx, outTradeNo, matchedChannelIds);
+            const channel = await this.resolveChannelForOutTradeNo(
+                baseCtx,
+                outTradeNo,
+                matchedChannelIds,
+                matches.map(m => m.credential),
+            );
             const ctx = this.ctxFor(channel);
             this.logNotify('info', 'RESOLVED', {
                 ...trace,

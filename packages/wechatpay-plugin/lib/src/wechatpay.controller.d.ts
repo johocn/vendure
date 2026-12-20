@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { OrderService, ChannelService, RequestContextService, TransactionalConnection } from '@vendure/core';
 import { WechatpayPluginOptions } from './types';
+import { WechatpayService } from './wechatpay.service';
 import { WechatpaySettlementRegistry } from './wechatpay-settlement';
 export declare class WechatpayController {
     private options;
@@ -9,7 +10,8 @@ export declare class WechatpayController {
     private connection;
     private requestContextService;
     private settlementRegistry;
-    constructor(options: WechatpayPluginOptions, orderService: OrderService, channelService: ChannelService, connection: TransactionalConnection, requestContextService: RequestContextService, settlementRegistry: WechatpaySettlementRegistry);
+    private wechatpayService;
+    constructor(options: WechatpayPluginOptions, orderService: OrderService, channelService: ChannelService, connection: TransactionalConnection, requestContextService: RequestContextService, settlementRegistry: WechatpaySettlementRegistry, wechatpayService: WechatpayService);
     private ctxFor;
     /** 回调结构化日志：单行 JSON，禁止输出私钥/apiKey/密文 */
     private logNotify;
@@ -48,6 +50,18 @@ export declare class WechatpayController {
      * 注意：订单到达 PaymentAuthorized 后 active=false，不能用 order.active 判断
      */
     private settleOrderPayment;
+    /**
+     * 「已取消但已收款」兜底补退款。
+     *
+     * 生产实况（商户单号 2X9CU1QMRC3ABU9K，15:22 支付 / 15:23 取消）：顾客在支付已授权、
+     * 回调尚未到达时取消订单，取消逻辑把 payment 置为 Cancelled；随后 TRANSACTION.SUCCESS 回调
+     * 找不到 Authorized 支付，旧逻辑直接 200 丢弃 —— 钱被扣走却没人退。
+     *
+     * 现在：回调确认微信已收款、但订单已是 Cancelled 时，用与「顾客自助重发」完全相同的
+     * out_refund_no（AUTO-订单号）发起幂等退款；失败抛 500 让微信按重试策略继续投递，
+     * 因退款编号固定，重投不会重复退款。
+     */
+    private autoRefundCancelledOrder;
     /**
      * 生产环境：V3 通知验签 + AES-GCM 解密
      * 渠道归属完全由报文内的 out_trade_no 决定（凭证试解 → 订单反查），与回调域名无关。

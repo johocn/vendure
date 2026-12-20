@@ -265,7 +265,7 @@ let DomainResolverService = DomainResolverService_1 = class DomainResolverServic
                 const rows = await this.loadTopProducts(languageCode, missing);
                 for (const row of rows) {
                     const list = cached.byCode.get(row.channelCode);
-                    if (!list || list.length >= 3)
+                    if (!list || list.length >= DomainResolverService_1.SHOP_TOP_PRODUCTS_LIMIT)
                         continue;
                     list.push({
                         id: row.id,
@@ -544,7 +544,7 @@ let DomainResolverService = DomainResolverService_1 = class DomainResolverServic
         }
         return items;
     }
-    /** 一条 SQL 取多个渠道的推荐商品候选（每店最多取 3 条在内存里截断） */
+    /** 一条 SQL 取多个渠道的推荐商品候选（每店最多取 10 条在内存里截断） */
     async loadTopProducts(languageCode, channelCodes, orderBy = 'channel') {
         return this.connection.rawConnection.query(`SELECT c.code AS "channelCode",
                     p.id::text AS id,
@@ -610,6 +610,8 @@ let DomainResolverService = DomainResolverService_1 = class DomainResolverServic
 };
 exports.DomainResolverService = DomainResolverService;
 DomainResolverService.TOP_PRODUCTS_TTL_MS = 60000;
+/** 店铺卡片推荐商品上限：热销前 10（与 C 端横向滑动展示口径一致） */
+DomainResolverService.SHOP_TOP_PRODUCTS_LIMIT = 10;
 exports.DomainResolverService = DomainResolverService = DomainResolverService_1 = __decorate([
     (0, common_1.Injectable)(),
     __metadata("design:paramtypes", [core_1.ChannelService,

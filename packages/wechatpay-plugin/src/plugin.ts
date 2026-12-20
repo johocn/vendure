@@ -48,8 +48,16 @@ const { gql } = require('graphql-tag');
                 openid: String
                 description: String
             }
+            type WechatpayOrderRefundResult {
+                status: String!
+                refundId: String
+                outRefundNo: String
+                amount: Int
+                message: String
+            }
             extend type Mutation {
                 wechatpayCreatePayment(input: WechatpayPaymentInput!): WechatpayCreatePaymentResult!
+                wechatpayRequestOrderRefund(orderId: ID!): WechatpayOrderRefundResult!
             }
         `,
         resolvers: [WechatpayShopResolver],

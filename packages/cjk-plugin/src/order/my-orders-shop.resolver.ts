@@ -33,15 +33,28 @@ const CUSTOMER_CANCELLABLE_STATES = ['Created', 'AddingItems', 'ArrangingPayment
 /** 已下单未支付（支付已授权未结算）也允许顾客自助取消 */
 const UNPAID_AUTHORIZED_STATE = 'PaymentAuthorized';
 /**
- * 已实付外卖单自助取消窗口：hallStatus 必须仍是「未开始履约」的态——
- * 空（未入厅/入厅失败）、scheduled（预约未到点）、pending_merchant（等商家接单）、open（等骑手接单）。
- * 一旦商家接单/出餐、骑手抢单、推送外部快递或送达，都不再允许顾客自助取消。
+ * 已实付外卖单自助取消窗口：只要求「还没取货」。
+ * 未取货（含商家已接单 accepted、待派单 pending_dispatch/owned_pool、已入厅 open、
+ * 预约未到点 scheduled、骑手已抢单 grabbed、自营已派单 owned_dispatched）都允许自助取消并全额退款；
+ * 已取餐（pickedUpAt）、配送中（deliveryStatus=in_progress）、外部运单已接（third_party）、
+ * 商户自配送（merchant_delivering）、已送达才锁死（走售后）。
+ * 与 C 端 canCancel / cancel-guard.process.ts 三处口径必须一致，否则会出现「按钮能点后端拒绝」。
  */
-const PAID_CANCELLABLE_HALL_STATUSES = ['', 'scheduled', 'pending_merchant', 'open'];
+const PAID_CANCELLABLE_HALL_STATUSES = [
+    '',
+    'scheduled',
+    'pending_merchant',
+    'open',
+    'accepted',
+    'pending_dispatch',
+    'owned_pool',
+    'grabbed',
+    'owned_dispatched',
+];
 /** 走骑手履约的校园路线（R4 到店自取不在本窗口内；普通快递单不走本分支） */
 const CAMPUS_RIDER_ROUTES = ['R1', 'R2', 'R3', 'R5'];
-/** 已产生的配送动作：出现即禁止自助取消 */
-const ASSIGNED_DELIVERY_STATUSES = ['assigned', 'in_progress', 'delivered'];
+/** 已进入「在路上」的配送动作：出现即禁止自助取消（assigned=已派单未取货，仍允许取消） */
+const IN_FLIGHT_DELIVERY_STATUSES = ['in_progress', 'delivered'];
 /** 可退款支付状态（与 campus 退款口径一致） */
 const REFUNDABLE_PAYMENT_STATES = ['Settled', 'Authorized'];
 /** 已实付状态 */
@@ -107,6 +120,53 @@ export class MyOrdersShopResolver {
     }
 
     /**
+     * C 端「我的订单」跨渠道聚合。
+     *
+     * `myOrders` 按 ctx.channelId 过滤（Vendure 订单归属下单时的渠道），店铺/外卖各自一个渠道，
+     * 于是「我的」里只能看到当前店铺的订单。本查询按顾客维度跨全部渠道取单，
+     * 并把订单所属渠道的 code/店铺名回填到实体属性上（SDL 已 extend Order 暴露这两个字段）。
+     *
+     * 不传 channelId 即不加渠道过滤（ListQueryBuilder 仅在显式传 channelId 时才 join channels）。
+     */
+    @Query()
+    @Allow(Permission.Authenticated)
+    async myOrdersAcrossChannels(
+        @Ctx() ctx: RequestContext,
+        @Args('options', { nullable: true }) options: any,
+        @GraphQLRelations(Order) relations: string[],
+    ): Promise<PaginatedList<Order>> {
+        if (!ctx.activeUserId) {
+            return { items: [], totalItems: 0 };
+        }
+        const customer = await this.customerService.findOneByUserId(ctx, ctx.activeUserId);
+        if (!customer) {
+            return { items: [], totalItems: 0 };
+        }
+        const effectiveOptions = {
+            take: 10,
+            ...(options ?? {}),
+            sort: options?.sort ?? { createdAt: 'DESC' as const },
+        };
+        // channels 关系用于回填订单来源店铺；店铺名取渠道 customFields.shopName，缺省回退渠道 code
+        const [items, totalItems] = await this.listQueryBuilder
+            .build(Order, effectiveOptions, {
+                ctx,
+                relations: Array.from(new Set([...relations, 'channels'])),
+            })
+            .andWhere('order.customer.id = :customerId', { customerId: customer.id })
+            .andWhere('order.state NOT IN (:...excludedStates)', {
+                excludedStates: ['Draft', 'AddingItems'],
+            })
+            .getManyAndCount();
+        for (const order of items) {
+            const channel: any = ((order as any).channels ?? [])[0];
+            (order as any).channelCode = channel?.code ?? null;
+            (order as any).channelName = channel?.customFields?.shopName || channel?.code || null;
+        }
+        return { items, totalItems };
+    }
+
+    /**
      * C 端「取消订单」：
      * - 未支付/未履约（Created/AddingItems/ArrangingPayment）：释放库存分配后整体取消；
      *   core 的 cancelOrder 对 active 订单（如 ArrangingPayment）不会释放库存分配，
@@ -139,7 +199,7 @@ export class MyOrdersShopResolver {
             return this.cancelPaidOrder(ctx, order);
         }
         if (!CUSTOMER_CANCELLABLE_STATES.includes(order.state) && order.state !== UNPAID_AUTHORIZED_STATE) {
-            throw new UserInputError(`ORDER_CANNOT_BE_CANCELLED:${order.state}`);
+            throw new UserInputError('该订单当前状态不支持自助取消，请联系客服');
         }
         if (order.state === UNPAID_AUTHORIZED_STATE) {
             // 含酒店行的已下单单走酒店专用取消/退款（预订单锁房/截止点独立收口），不开放自助取消
@@ -148,14 +208,14 @@ export class MyOrdersShopResolver {
                 return !!cf?.hotelCheckIn && !!cf?.hotelCheckOut;
             });
             if (hasHotelLine) {
-                throw new UserInputError(`ORDER_CANNOT_BE_CANCELLED:${order.state}`);
+                throw new UserInputError('含酒店预订单，请在订单详情走酒店专用取消/退款');
             }
             const payments = await this.connection
                 .getRepository(ctx, Payment)
                 .find({ where: { order: { id: order.id } } });
             // 全部支付须处于 Authorized（或历史已 Cancelled 的重试幂等）；Settled 实付/Declined/Error 异常态拒绝
             if (payments.length === 0 || payments.some(p => p.state !== 'Authorized' && p.state !== 'Cancelled')) {
-                throw new UserInputError(`ORDER_CANNOT_BE_CANCELLED:${order.state}`);
+                throw new UserInputError('该订单存在已结算/异常的支付记录，不支持自助取消，请联系客服');
             }
             for (const payment of payments) {
                 if (payment.state === 'Cancelled') {
@@ -164,7 +224,7 @@ export class MyOrdersShopResolver {
                 const cancelled = await this.paymentService.cancelPayment(ctx, payment.id);
                 if (isGraphQlErrorResult(cancelled) || cancelled.state !== 'Cancelled') {
                     Logger.warn(`取消订单支付失败 order#${orderId} payment#${payment.id}`, loggerCtx);
-                    throw new UserInputError('PAYMENT_CANCEL_FAILED');
+                    throw new UserInputError('取消支付失败，请稍后重试或联系客服');
                 }
             }
             const unpaidResult = await this.orderService.cancelOrder(ctx, { orderId });
@@ -197,7 +257,7 @@ export class MyOrdersShopResolver {
         const route = String(cf.fulfillmentRoute ?? '');
         // 仅校园骑手履约单；R4 到店自取/普通快递不在此窗口（到店自取可能已核销，盲退有资损风险）
         if (cf.orderKind !== 'errand' && !CAMPUS_RIDER_ROUTES.includes(route)) {
-            throw new UserInputError(`ORDER_CANNOT_BE_CANCELLED:${order.state}`);
+            throw new UserInputError('该订单不支持自助取消，请联系客服');
         }
         this.assertPaidCancelable(cf);
 
@@ -213,7 +273,7 @@ export class MyOrdersShopResolver {
             // 锁内复查：等待锁期间可能已被商家接单/骑手抢单/T4 退款
             const fresh = await this.orderService.findOne(ctx, order.id, ['lines']);
             if (!fresh || fresh.state !== PAID_SETTLED_STATE) {
-                throw new UserInputError(`ORDER_CANNOT_BE_CANCELLED:${fresh?.state ?? 'UNKNOWN'}`);
+                throw new UserInputError('订单状态已变化，请刷新后重试');
             }
             this.assertPaidCancelable((fresh.customFields ?? {}) as any);
 
@@ -239,17 +299,23 @@ export class MyOrdersShopResolver {
 
     /** 校验「已支付且尚未开始履约」：任何履约动作出现即拒绝自助取消 */
     private assertPaidCancelable(cf: any): void {
+        // 已取餐（餐在骑手手上）一律不可自助取消，即使 hallStatus 被异常置回未履约态
+        if (cf.pickedUpAt) {
+            throw new UserInputError('骑手已取餐，无法取消，请申请售后');
+        }
         const hallStatus = String(cf.hallStatus ?? '');
         if (!PAID_CANCELLABLE_HALL_STATUSES.includes(hallStatus)) {
-            throw new UserInputError(`ORDER_ALREADY_IN_FULFILLMENT:${hallStatus}`);
+            // 不再返回裸错误码（前端会原样弹给顾客）
+            throw new UserInputError('骑手已接单或配送中，无法取消，请联系客服或申请售后');
         }
         const deliveryStatus = String(cf.deliveryStatus ?? '');
-        if (cf.deliveryStaffId != null || ASSIGNED_DELIVERY_STATUSES.includes(deliveryStatus)) {
-            throw new UserInputError('ORDER_ALREADY_ASSIGNED');
+        // 只有「配送中/已送达」才锁死；骑手已接单但还没取货（deliveryStatus=assigned）仍允许取消
+        if (IN_FLIGHT_DELIVERY_STATUSES.includes(deliveryStatus)) {
+            throw new UserInputError('骑手配送中，无法取消，请联系客服或申请售后');
         }
         // 外部快递已推送/已接单（含回调异常态）同样不可自助取消
         if (cf.thirdPartyState || cf.thirdPartyOrderId) {
-            throw new UserInputError('ORDER_ALREADY_ASSIGNED');
+            throw new UserInputError('运单已推送快递，无法取消，请联系客服或申请售后');
         }
     }
 

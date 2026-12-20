@@ -1,4 +1,4 @@
-import { ChannelService, CustomerService, ID, PaymentMethodService, RequestContext, TransactionalConnection } from '@vendure/core';
+import { ChannelService, CustomerService, ID, OrderService, PaymentMethodService, RequestContext, TransactionalConnection } from '@vendure/core';
 import { WechatpayPluginOptions } from './types';
 export interface BarePaymentInput {
     outTradeNo: string;
@@ -39,6 +39,16 @@ export interface BarePaymentResult {
     paySign?: string;
     payUrl?: string;
 }
+/** 已取消订单补退款的结果态 */
+export type OrderRefundStatus = 'success' | 'processing' | 'already' | 'no_need' | 'failed';
+export interface OrderRefundResult {
+    status: OrderRefundStatus;
+    refundId?: string;
+    outRefundNo?: string;
+    /** 本次退款金额（分） */
+    amount?: number;
+    message?: string;
+}
 export declare function setWechatpayServiceRef(service: WechatpayService | null): void;
 /** 由客户档案推导 openid 的模块级入口（失败不阻断支付，仅记日志后返回 undefined） */
 export declare function resolveCustomerOpenid(ctx: RequestContext, customerId?: ID | null, opts?: {
@@ -50,7 +60,8 @@ export declare class WechatpayService {
     private paymentMethodService;
     private connection;
     private customerService;
-    constructor(options: WechatpayPluginOptions, channelService: ChannelService, paymentMethodService: PaymentMethodService, connection: TransactionalConnection, customerService: CustomerService);
+    private orderService;
+    constructor(options: WechatpayPluginOptions, channelService: ChannelService, paymentMethodService: PaymentMethodService, connection: TransactionalConnection, customerService: CustomerService, orderService: OrderService);
     /**
      * 由客户档案推导微信 openid（F-VS-08）。
      * openid 由微信授权登录时写入 `Customer.customFields.wechatOpenid` / `wechatMiniOpenid`，
@@ -86,4 +97,22 @@ export declare class WechatpayService {
     refundBarePayment(ctx: RequestContext | undefined, input: BareRefundInput): Promise<BareRefundResult>;
     /** 查询单笔退款（GET /v3/refund/domestic/refunds/{out_refund_no}），供卡单对账；查无记录返回 null。 */
     findBareRefund(ctx: RequestContext | undefined, outRefundNo: string, methodCode?: string): Promise<BareRefundResult | null>;
+    /**
+     * 已取消订单的补退款（微信）。
+     *
+     * 背景（生产实况 2X9CU1QMRC3ABU9K）：顾客在「支付已授权、尚未结算」的窗口内取消订单，
+     * 取消逻辑会把在线支付记录直接置为 Cancelled；若微信侧其实已扣款、成功回调稍后才到，
+     * 回调会因「无 Authorized 支付」被跳过 —— 钱既不结算也不退。
+     *
+     * 本方法是幂等补退款：out_refund_no 固定 `AUTO-<订单号>`，
+     * 微信回调兜底、顾客自助重发、人工补偿三处共用同一编号，
+     * 重复调用只会命中同一笔退款（微信侧按 out_refund_no 幂等）。
+     */
+    refundCancelledOrder(ctx: RequestContext, orderCode: string, opts?: {
+        amount?: number;
+    }): Promise<OrderRefundResult>;
+    /** 微信退款状态 → 业务状态（SUCCESS 到账 / PROCESSING 受理中 / 其余视为失败） */
+    private mapWxRefundStatus;
+    /** 把补退款结果写进 payment.metadata.wechatRefund：管理端可见，C 端据此判断「已退款」不重复展示入口 */
+    private markPaymentRefunded;
 }

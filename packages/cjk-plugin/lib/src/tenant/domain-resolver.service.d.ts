@@ -76,7 +76,7 @@ export interface ShopChannelEntry {
     distanceMeters: number | null;
     /** 是否在配送范围内（未传定位或半径未配置为 null） */
     serviceable: boolean | null;
-    /** 平台首页店铺卡推荐商品（最多 3 个；无商品 → 空数组） */
+    /** 平台首页店铺卡推荐商品（最多 10 个；无商品 → 空数组） */
     topProducts: ShopTopProduct[];
 }
 /** 平台首页店铺卡推荐商品（价格单位：分，与 shop-api 其它价格口径一致） */
@@ -163,6 +163,8 @@ export declare class DomainResolverService {
     /** 推荐商品缓存：按语言缓存 60s，值为相对 preview 地址；图片前缀在响应时按请求域名拼接 */
     private readonly topProductsCache;
     private static readonly TOP_PRODUCTS_TTL_MS;
+    /** 店铺卡片推荐商品上限：热销前 10（与 C 端横向滑动展示口径一致） */
+    private static readonly SHOP_TOP_PRODUCTS_LIMIT;
     /** 按店铺补齐推荐商品（人工精选优先 → 近 30 天销量 → 上架顺序），失败不影响店铺发现主流程 */
     private attachTopProducts;
     /** 当前请求的资产绝对地址前缀（与 Asset.preview 默认解析口径一致） */
@@ -196,7 +198,7 @@ export declare class DomainResolverService {
         industry?: string | null;
         limit?: number | null;
     }): Promise<ShopHotProduct[]>;
-    /** 一条 SQL 取多个渠道的推荐商品候选（每店最多取 3 条在内存里截断） */
+    /** 一条 SQL 取多个渠道的推荐商品候选（每店最多取 10 条在内存里截断） */
     private loadTopProducts;
 }
 /** 两点球面距离（米），Haversine */

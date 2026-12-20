@@ -26,6 +26,16 @@ export declare class MyOrdersShopResolver {
     constructor(customerService: CustomerService, listQueryBuilder: ListQueryBuilder, orderService: OrderService, stockMovementService: StockMovementService, paymentService: PaymentService, connection: TransactionalConnection);
     myOrders(ctx: RequestContext, options: any, relations: string[]): Promise<PaginatedList<Order>>;
     /**
+     * C 端「我的订单」跨渠道聚合。
+     *
+     * `myOrders` 按 ctx.channelId 过滤（Vendure 订单归属下单时的渠道），店铺/外卖各自一个渠道，
+     * 于是「我的」里只能看到当前店铺的订单。本查询按顾客维度跨全部渠道取单，
+     * 并把订单所属渠道的 code/店铺名回填到实体属性上（SDL 已 extend Order 暴露这两个字段）。
+     *
+     * 不传 channelId 即不加渠道过滤（ListQueryBuilder 仅在显式传 channelId 时才 join channels）。
+     */
+    myOrdersAcrossChannels(ctx: RequestContext, options: any, relations: string[]): Promise<PaginatedList<Order>>;
+    /**
      * C 端「取消订单」：
      * - 未支付/未履约（Created/AddingItems/ArrangingPayment）：释放库存分配后整体取消；
      *   core 的 cancelOrder 对 active 订单（如 ArrangingPayment）不会释放库存分配，
