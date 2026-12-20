@@ -318,7 +318,7 @@ let RiderOpsService = class RiderOpsService {
             throw new core_1.ForbiddenError();
         const order = await this.connection.getRepository(ctx, core_1.Order).findOne({
             where: { id: orderId },
-            relations: ['channels'],
+            relations: ['channels', 'shippingAddress'],
         });
         const cf = ((_c = order === null || order === void 0 ? void 0 : order.customFields) !== null && _c !== void 0 ? _c : {});
         if (!order || String((_d = cf.deliveryStaffId) !== null && _d !== void 0 ? _d : '') !== String(customer.id))
@@ -350,6 +350,11 @@ let RiderOpsService = class RiderOpsService {
         // 多商户（p48）：优先读下单快照的店铺坐标，历史单/未快照单回退渠道兜底坐标
         const snapStoreLat = cf.storeLat != null ? Number(cf.storeLat) : NaN;
         const snapStoreLng = cf.storeLng != null ? Number(cf.storeLng) : NaN;
+        // 校外直送/未标点单没有楼栋：用收货地址文本兜底，前端缺坐标时可复制地址让骑手在地图 App 搜索
+        const ship = order.shippingAddress;
+        const shippingText = ship
+            ? [ship.province, ship.city, ship.district, ship.streetLine1].filter(Boolean).join(' ')
+            : null;
         return {
             orderId: order.id,
             orderCode: order.code,
@@ -361,7 +366,7 @@ let RiderOpsService = class RiderOpsService {
             storeLat: Number.isFinite(snapStoreLat) ? snapStoreLat : ((_t = cfg === null || cfg === void 0 ? void 0 : cfg.storeLat) !== null && _t !== void 0 ? _t : null),
             storeLng: Number.isFinite(snapStoreLng) ? snapStoreLng : ((_u = cfg === null || cfg === void 0 ? void 0 : cfg.storeLng) !== null && _u !== void 0 ? _u : null),
             buildingName: (_v = building === null || building === void 0 ? void 0 : building.name) !== null && _v !== void 0 ? _v : null,
-            buildingDetail: (_w = building === null || building === void 0 ? void 0 : building.detail) !== null && _w !== void 0 ? _w : ((_x = cf.deliveryDetail) !== null && _x !== void 0 ? _x : null),
+            buildingDetail: (_x = (_w = building === null || building === void 0 ? void 0 : building.detail) !== null && _w !== void 0 ? _w : cf.deliveryDetail) !== null && _x !== void 0 ? _x : shippingText,
             buildingLat: (_y = building === null || building === void 0 ? void 0 : building.lat) !== null && _y !== void 0 ? _y : null,
             buildingLng: (_z = building === null || building === void 0 ? void 0 : building.lng) !== null && _z !== void 0 ? _z : null,
             fulfillmentRoute: route || null,

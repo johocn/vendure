@@ -95,16 +95,22 @@ let RiderTaskService = RiderTaskService_1 = class RiderTaskService {
     /** 骑手侧顾客联系方式（号码保护）：仅本单骑手可查，真实号不出服务端。
      * 未开启号码保护时返回真实号（行为与旧版一致），前端统一用 display/callable 展示与拨号。 */
     async customerContact(ctx, orderId) {
-        var _a, _b, _c;
+        var _a, _b, _c, _d, _e, _f, _g;
         const order = await this.assertOwner(ctx, orderId);
         const withCustomer = await this.connection.getRepository(ctx, core_1.Order).findOne({
             where: { id: order.id },
-            relations: ['customer'],
+            relations: ['customer', 'shippingAddress'],
         });
-        const phone = (_b = (_a = withCustomer === null || withCustomer === void 0 ? void 0 : withCustomer.customer) === null || _a === void 0 ? void 0 : _a.phoneNumber) !== null && _b !== void 0 ? _b : null;
+        // 取货电话优先级：订单联系人电话（下单时填写，游客/校外单常只有这一个）→ 顾客账号手机号 → 收货地址电话。
+        // 只看 customer.phoneNumber 会把「账号未绑手机但订单留了电话」的单误判成「顾客未留手机号」。
+        const cf = ((_a = withCustomer === null || withCustomer === void 0 ? void 0 : withCustomer.customFields) !== null && _a !== void 0 ? _a : {});
+        const phone = String((_b = cf.contactPhone) !== null && _b !== void 0 ? _b : '').trim()
+            || String((_d = (_c = withCustomer === null || withCustomer === void 0 ? void 0 : withCustomer.customer) === null || _c === void 0 ? void 0 : _c.phoneNumber) !== null && _d !== void 0 ? _d : '').trim()
+            || String((_f = (_e = withCustomer === null || withCustomer === void 0 ? void 0 : withCustomer.shippingAddress) === null || _e === void 0 ? void 0 : _e.phone) !== null && _f !== void 0 ? _f : '').trim()
+            || null;
         return this.privacy.resolve(ctx, {
             channelId: ctx.channelId,
-            orderCode: (_c = withCustomer === null || withCustomer === void 0 ? void 0 : withCustomer.code) !== null && _c !== void 0 ? _c : order.code,
+            orderCode: (_g = withCustomer === null || withCustomer === void 0 ? void 0 : withCustomer.code) !== null && _g !== void 0 ? _g : order.code,
             phone,
         });
     }

@@ -325,7 +325,7 @@ export class RiderOpsService {
         if (String((customer.customFields as any)?.riderStatus ?? '') !== 'approved') throw new ForbiddenError();
         const order = await this.connection.getRepository(ctx, Order).findOne({
             where: { id: orderId as any },
-            relations: ['channels'],
+            relations: ['channels', 'shippingAddress'],
         });
         const cf = (order?.customFields ?? {}) as any;
         if (!order || String(cf.deliveryStaffId ?? '') !== String(customer.id)) throw new ForbiddenError();
@@ -356,6 +356,11 @@ export class RiderOpsService {
         // 多商户（p48）：优先读下单快照的店铺坐标，历史单/未快照单回退渠道兜底坐标
         const snapStoreLat = cf.storeLat != null ? Number(cf.storeLat) : NaN;
         const snapStoreLng = cf.storeLng != null ? Number(cf.storeLng) : NaN;
+        // 校外直送/未标点单没有楼栋：用收货地址文本兜底，前端缺坐标时可复制地址让骑手在地图 App 搜索
+        const ship = order.shippingAddress as any;
+        const shippingText = ship
+            ? [ship.province, ship.city, ship.district, ship.streetLine1].filter(Boolean).join(' ')
+            : null;
         return {
             orderId: order.id,
             orderCode: order.code,
@@ -367,7 +372,7 @@ export class RiderOpsService {
             storeLat: Number.isFinite(snapStoreLat) ? snapStoreLat : (cfg?.storeLat ?? null),
             storeLng: Number.isFinite(snapStoreLng) ? snapStoreLng : (cfg?.storeLng ?? null),
             buildingName: building?.name ?? null,
-            buildingDetail: building?.detail ?? (cf.deliveryDetail ?? null),
+            buildingDetail: building?.detail ?? cf.deliveryDetail ?? shippingText,
             buildingLat: building?.lat ?? null,
             buildingLng: building?.lng ?? null,
             fulfillmentRoute: route || null,

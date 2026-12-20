@@ -102,9 +102,15 @@ export class RiderTaskService {
         const order = await this.assertOwner(ctx, orderId);
         const withCustomer = await this.connection.getRepository(ctx, Order).findOne({
             where: { id: order.id as any },
-            relations: ['customer'],
+            relations: ['customer', 'shippingAddress'],
         });
-        const phone = withCustomer?.customer?.phoneNumber ?? null;
+        // 取货电话优先级：订单联系人电话（下单时填写，游客/校外单常只有这一个）→ 顾客账号手机号 → 收货地址电话。
+        // 只看 customer.phoneNumber 会把「账号未绑手机但订单留了电话」的单误判成「顾客未留手机号」。
+        const cf = (withCustomer?.customFields ?? {}) as any;
+        const phone = String(cf.contactPhone ?? '').trim()
+            || String(withCustomer?.customer?.phoneNumber ?? '').trim()
+            || String((withCustomer?.shippingAddress as any)?.phone ?? '').trim()
+            || null;
         return this.privacy.resolve(ctx, {
             channelId: ctx.channelId,
             orderCode: withCustomer?.code ?? order.code,

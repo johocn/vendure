@@ -25,6 +25,40 @@ function makeEnv(opts: { order?: any; rider?: any; building?: any } = {}) {
     return { svc, repoByEntity, rawQuery };
 }
 
+describe('RiderTaskService.customerContact 取号优先级', () => {
+    function withOrder(order: any) {
+        const resolve = vi.fn().mockReturnValue({ display: '138****1111', callable: '13800001111' });
+        const conn = { getRepository: vi.fn(() => ({ findOne: vi.fn().mockResolvedValue(order) })) } as any;
+        const svc = new RiderTaskService(
+            conn,
+            { requireApprovedRider: vi.fn().mockResolvedValue({ id: 7 }), assertApprovedRider: vi.fn().mockResolvedValue({ id: 7 }) } as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            { resolve } as any,
+            {} as any,
+        );
+        return { svc, resolve };
+    }
+    const base = { id: 5, code: 'C1', customFields: { deliveryStaffId: '7' } };
+    const ctx = { channelId: 1 } as any;
+
+    it('订单联系人电话优先（顾客账号未绑手机也能联系）', async () => {
+        const { svc, resolve } = withOrder({ ...base, customFields: { deliveryStaffId: '7', contactPhone: '13800001111' }, customer: { phoneNumber: null } });
+        await svc.customerContact(ctx, 5);
+        expect(resolve).toHaveBeenCalledWith(ctx, expect.objectContaining({ phone: '13800001111' }));
+    });
+
+    it('无联系人电话：回退顾客账号手机号，再回退收货地址电话', async () => {
+        const a = withOrder({ ...base, customer: { phoneNumber: '13900002222' }, shippingAddress: { phone: '13700003333' } });
+        await a.svc.customerContact(ctx, 5);
+        expect(a.resolve).toHaveBeenCalledWith(ctx, expect.objectContaining({ phone: '13900002222' }));
+        const b = withOrder({ ...base, customFields: { deliveryStaffId: '7', contactPhone: '  ' }, customer: { phoneNumber: '' }, shippingAddress: { phone: '13700003333' } });
+        await b.svc.customerContact(ctx, 5);
+        expect(b.resolve).toHaveBeenCalledWith(ctx, expect.objectContaining({ phone: '13700003333' }));
+    });
+});
+
 describe('RiderTaskService.orderRider', () => {
     const ctx = { activeUserId: 42 } as any;
     const owner = { user: { id: 42 } };
