@@ -594,7 +594,7 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
      * route/slot 可选（向后兼容 plan2 旧调用形态）；route 为 R1/R2/R3；R2 的到校确认走 r2-mark 链路。
      * 校内地址传 zoneId+buildingId（走 R1 两段）；校外地址两者都不传、只传 R3（单段直送），
      * 此时 campusZone/buildingId 落空，运费由 calculator 兜底渠道首个分区出价。 */
-    async setDeliveryTarget(ctx, zoneId, buildingId, route, slotId, detail) {
+    async setDeliveryTarget(ctx, zoneId, buildingId, route, slotId, detail, lat, lng) {
         var _a, _b;
         const zone = zoneId != null
             ? await this.dataSource.getRepository(campus_zone_entity_1.CampusZone).findOne({ where: { id: zoneId } })
@@ -666,6 +666,25 @@ let CampusConfigService = CampusConfigService_1 = class CampusConfigService {
         if (detail !== undefined) {
             const text = String(detail !== null && detail !== void 0 ? detail : '').trim();
             fields.deliveryDetail = text || null;
+        }
+        // 顾客标注的送达坐标（gcj02，校外/无楼栋单）：有坐标骑手才能导航到楼下；
+        // 未标注也允许下单（结算页已提示无法送到楼下），传 null 表示撤销标注。
+        if (lat !== undefined || lng !== undefined) {
+            const la = lat == null ? NaN : Number(lat);
+            const ln = lng == null ? NaN : Number(lng);
+            const empty = (lat == null || lat === '') && (lng == null || lng === '');
+            if (empty) {
+                fields.lat = null;
+                fields.lng = null;
+            }
+            else {
+                if (!Number.isFinite(la) || !Number.isFinite(ln))
+                    throw new core_1.UserInputError('送达坐标不合法');
+                if (la < -90 || la > 90 || ln < -180 || ln > 180)
+                    throw new core_1.UserInputError('送达坐标超出范围');
+                fields.lat = la;
+                fields.lng = ln;
+            }
         }
         if (route)
             fields.fulfillmentRoute = route;

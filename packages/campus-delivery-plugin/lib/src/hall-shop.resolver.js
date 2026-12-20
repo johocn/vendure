@@ -164,12 +164,12 @@ let HallShopResolver = class HallShopResolver {
         return this.config.slotsForShop(ctx);
     }
     /** 写 activeOrder 的配送目标（分区/楼栋/路线/时段）：需注册登录用户，游客会话拒绝 */
-    async campusSetDeliveryTarget(ctx, zoneId, buildingId, route, slotId, detail) {
+    async campusSetDeliveryTarget(ctx, zoneId, buildingId, route, slotId, detail, lat, lng) {
         // 外卖业务要求注册用户购买：游客会话没有 activeUserId，直接拦截在结算写配送目标这一步
         if (!ctx.activeUserId)
             throw new core_1.UserInputError('外卖下单需先注册并登录');
-        // 校内地址传校区/楼栋（R1 两段）；校外地址都不传，只传 R3 单段直送 + 送达地址文本
-        return this.config.setDeliveryTarget(ctx, zoneId != null ? Number(zoneId) : null, buildingId != null ? Number(buildingId) : null, route, slotId, detail);
+        // 校内地址传校区/楼栋（R1 两段）；校外地址都不传，只传 R3 单段直送 + 送达地址文本 + 顾客标注坐标
+        return this.config.setDeliveryTarget(ctx, zoneId != null ? Number(zoneId) : null, buildingId != null ? Number(buildingId) : null, route, slotId, detail, lat != null ? Number(lat) : null, lng != null ? Number(lng) : null);
     }
     async myRiderEarnings(ctx, skip, take) {
         const rider = await this.riderService.requireApprovedRider(ctx);
@@ -246,8 +246,10 @@ __decorate([
     __param(3, (0, graphql_1.Args)({ name: 'route', type: () => String, nullable: true })),
     __param(4, (0, graphql_1.Args)({ name: 'slotId', type: () => graphql_1.Int, nullable: true })),
     __param(5, (0, graphql_1.Args)({ name: 'detail', type: () => String, nullable: true })),
+    __param(6, (0, graphql_1.Args)({ name: 'lat', type: () => graphql_1.Float, nullable: true })),
+    __param(7, (0, graphql_1.Args)({ name: 'lng', type: () => graphql_1.Float, nullable: true })),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [core_1.RequestContext, Object, Object, String, Number, String]),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object, Object, String, Number, String, Number, Number]),
     __metadata("design:returntype", Promise)
 ], HallShopResolver.prototype, "campusSetDeliveryTarget", null);
 __decorate([

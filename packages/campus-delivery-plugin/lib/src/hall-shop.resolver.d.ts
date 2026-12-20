@@ -80,6 +80,6 @@ export declare class HallShopResolver {
         updatedAt: Date;
     }[]>;
     /** 写 activeOrder 的配送目标（分区/楼栋/路线/时段）：需注册登录用户，游客会话拒绝 */
-    campusSetDeliveryTarget(ctx: RequestContext, zoneId?: ID, buildingId?: ID, route?: 'R1' | 'R2' | 'R3', slotId?: number, detail?: string): Promise<Order>;
+    campusSetDeliveryTarget(ctx: RequestContext, zoneId?: ID, buildingId?: ID, route?: 'R1' | 'R2' | 'R3', slotId?: number, detail?: string, lat?: number, lng?: number): Promise<Order>;
     myRiderEarnings(ctx: RequestContext, skip?: number, take?: number): Promise<RiderEarning[]>;
 }

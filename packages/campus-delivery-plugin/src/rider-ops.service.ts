@@ -373,8 +373,9 @@ export class RiderOpsService {
             storeLng: Number.isFinite(snapStoreLng) ? snapStoreLng : (cfg?.storeLng ?? null),
             buildingName: building?.name ?? null,
             buildingDetail: building?.detail ?? cf.deliveryDetail ?? shippingText,
-            buildingLat: building?.lat ?? null,
-            buildingLng: building?.lng ?? null,
+            // 校外/未标点楼栋：用顾客下单时标注的送达坐标，骑手才能导航到楼下
+            buildingLat: building?.lat ?? (Number.isFinite(Number(cf.lat)) && cf.lat != null ? Number(cf.lat) : null),
+            buildingLng: building?.lng ?? (Number.isFinite(Number(cf.lng)) && cf.lng != null ? Number(cf.lng) : null),
             fulfillmentRoute: route || null,
             isSecondLeg,
             leg,

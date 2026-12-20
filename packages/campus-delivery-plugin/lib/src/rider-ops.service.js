@@ -367,8 +367,9 @@ let RiderOpsService = class RiderOpsService {
             storeLng: Number.isFinite(snapStoreLng) ? snapStoreLng : ((_u = cfg === null || cfg === void 0 ? void 0 : cfg.storeLng) !== null && _u !== void 0 ? _u : null),
             buildingName: (_v = building === null || building === void 0 ? void 0 : building.name) !== null && _v !== void 0 ? _v : null,
             buildingDetail: (_x = (_w = building === null || building === void 0 ? void 0 : building.detail) !== null && _w !== void 0 ? _w : cf.deliveryDetail) !== null && _x !== void 0 ? _x : shippingText,
-            buildingLat: (_y = building === null || building === void 0 ? void 0 : building.lat) !== null && _y !== void 0 ? _y : null,
-            buildingLng: (_z = building === null || building === void 0 ? void 0 : building.lng) !== null && _z !== void 0 ? _z : null,
+            // 校外/未标点楼栋：用顾客下单时标注的送达坐标，骑手才能导航到楼下
+            buildingLat: (_y = building === null || building === void 0 ? void 0 : building.lat) !== null && _y !== void 0 ? _y : (Number.isFinite(Number(cf.lat)) && cf.lat != null ? Number(cf.lat) : null),
+            buildingLng: (_z = building === null || building === void 0 ? void 0 : building.lng) !== null && _z !== void 0 ? _z : (Number.isFinite(Number(cf.lng)) && cf.lng != null ? Number(cf.lng) : null),
             fulfillmentRoute: route || null,
             isSecondLeg,
             leg,

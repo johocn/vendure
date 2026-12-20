@@ -659,6 +659,8 @@ export class CampusConfigService {
         route?: 'R1' | 'R2' | 'R3',
         slotId?: number,
         detail?: string | null,
+        lat?: number | null,
+        lng?: number | null,
     ) {
         const zone = zoneId != null
             ? await this.dataSource.getRepository(CampusZone).findOne({ where: { id: zoneId as any } })
@@ -725,6 +727,22 @@ export class CampusConfigService {
         if (detail !== undefined) {
             const text = String(detail ?? '').trim();
             fields.deliveryDetail = text || null;
+        }
+        // 顾客标注的送达坐标（gcj02，校外/无楼栋单）：有坐标骑手才能导航到楼下；
+        // 未标注也允许下单（结算页已提示无法送到楼下），传 null 表示撤销标注。
+        if (lat !== undefined || lng !== undefined) {
+            const la = lat == null ? NaN : Number(lat);
+            const ln = lng == null ? NaN : Number(lng);
+            const empty = (lat == null || lat === ('' as any)) && (lng == null || lng === ('' as any));
+            if (empty) {
+                fields.lat = null;
+                fields.lng = null;
+            } else {
+                if (!Number.isFinite(la) || !Number.isFinite(ln)) throw new UserInputError('送达坐标不合法');
+                if (la < -90 || la > 90 || ln < -180 || ln > 180) throw new UserInputError('送达坐标超出范围');
+                fields.lat = la;
+                fields.lng = ln;
+            }
         }
         if (route) fields.fulfillmentRoute = route;
         if (slotId != null) {

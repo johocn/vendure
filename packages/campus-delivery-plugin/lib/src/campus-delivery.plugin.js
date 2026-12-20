@@ -4493,7 +4493,7 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     campusRiderReportLocation(orderId: ID!, lat: Float!, lng: Float!): Order!
                     campusUrgeOrder(orderId: ID!): Order!
                     campusReportException(orderId: ID!, type: String!, photos: [String!]!, note: String): Order!
-                    campusSetDeliveryTarget(zoneId: ID, buildingId: ID, route: String, slotId: Int, detail: String): Order!
+                    campusSetDeliveryTarget(zoneId: ID, buildingId: ID, route: String, slotId: Int, detail: String, lat: Float, lng: Float): Order!
                     campusChangeDeliveryAddress(orderId: ID!, zoneId: ID!, buildingId: ID!, detail: String): CampusAddressChangeResult!
                     applyOrderInvoice(orderId: ID!, invoiceInfo: String!): Boolean!
                     """保存本人云端口味偏好（空串=清除）"""

@@ -108,5 +108,5 @@ export declare class CampusConfigService {
      * route/slot 可选（向后兼容 plan2 旧调用形态）；route 为 R1/R2/R3；R2 的到校确认走 r2-mark 链路。
      * 校内地址传 zoneId+buildingId（走 R1 两段）；校外地址两者都不传、只传 R3（单段直送），
      * 此时 campusZone/buildingId 落空，运费由 calculator 兜底渠道首个分区出价。 */
-    setDeliveryTarget(ctx: RequestContext, zoneId?: number | null, buildingId?: number | null, route?: 'R1' | 'R2' | 'R3', slotId?: number, detail?: string | null): Promise<Order>;
+    setDeliveryTarget(ctx: RequestContext, zoneId?: number | null, buildingId?: number | null, route?: 'R1' | 'R2' | 'R3', slotId?: number, detail?: string | null, lat?: number | null, lng?: number | null): Promise<Order>;
 }

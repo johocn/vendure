@@ -1,4 +1,4 @@
-import { Args, Int, Mutation, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
+import { Args, Float, Int, Mutation, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
 import {
     Allow,
     Ctx,
@@ -162,10 +162,12 @@ export class HallShopResolver {
         @Args({ name: 'route', type: () => String, nullable: true }) route?: 'R1' | 'R2' | 'R3',
         @Args({ name: 'slotId', type: () => Int, nullable: true }) slotId?: number,
         @Args({ name: 'detail', type: () => String, nullable: true }) detail?: string,
+        @Args({ name: 'lat', type: () => Float, nullable: true }) lat?: number,
+        @Args({ name: 'lng', type: () => Float, nullable: true }) lng?: number,
     ) {
         // 外卖业务要求注册用户购买：游客会话没有 activeUserId，直接拦截在结算写配送目标这一步
         if (!ctx.activeUserId) throw new UserInputError('外卖下单需先注册并登录');
-        // 校内地址传校区/楼栋（R1 两段）；校外地址都不传，只传 R3 单段直送 + 送达地址文本
+        // 校内地址传校区/楼栋（R1 两段）；校外地址都不传，只传 R3 单段直送 + 送达地址文本 + 顾客标注坐标
         return this.config.setDeliveryTarget(
             ctx,
             zoneId != null ? Number(zoneId) : null,
@@ -173,6 +175,8 @@ export class HallShopResolver {
             route,
             slotId,
             detail,
+            lat != null ? Number(lat) : null,
+            lng != null ? Number(lng) : null,
         );
     }
 
