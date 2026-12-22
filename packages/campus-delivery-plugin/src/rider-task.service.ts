@@ -111,8 +111,12 @@ export class RiderTaskService {
             || String(withCustomer?.customer?.phoneNumber ?? '').trim()
             || String((withCustomer?.shippingAddress as any)?.phone ?? '').trim()
             || null;
+        // 号码保护配置按订单所属渠道解析（与 riderNav 同口径）：骑手端 token 可能回落到默认渠道，
+        // 直接用 ctx.channelId 会取错渠道的隐私号开关/服务商配置。
+        const orderChannelId = Number(((order as any).channels ?? [])[0]?.id ?? NaN);
+        const channelId = Number.isFinite(orderChannelId) && orderChannelId > 0 ? orderChannelId : ctx.channelId;
         return this.privacy.resolve(ctx, {
-            channelId: ctx.channelId,
+            channelId,
             orderCode: withCustomer?.code ?? order.code,
             phone,
         });

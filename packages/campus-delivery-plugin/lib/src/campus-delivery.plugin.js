@@ -4523,6 +4523,8 @@ exports.CampusDeliveryPlugin = CampusDeliveryPlugin = __decorate([
                     campusReportError(input: CampusErrorReportInput!): Boolean!
                     """待付款订单续付：校验归属后把该订单设为活跃订单，前端随后调用 addPaymentToOrder"""
                     campusResumePaymentOrder(orderId: ID!): Order!
+                    """切换已授权订单的支付方式：取消原 Authorized 支付 → Modifying → 新方式加支付"""
+                    campusSwitchOrderPaymentMethod(orderId: ID!, method: String!, metadata: String): Order!
                 }
 
                 type CampusAfterSalesReviewResult {

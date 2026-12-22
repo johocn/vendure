@@ -95,7 +95,7 @@ let RiderTaskService = RiderTaskService_1 = class RiderTaskService {
     /** 骑手侧顾客联系方式（号码保护）：仅本单骑手可查，真实号不出服务端。
      * 未开启号码保护时返回真实号（行为与旧版一致），前端统一用 display/callable 展示与拨号。 */
     async customerContact(ctx, orderId) {
-        var _a, _b, _c, _d, _e, _f, _g;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j;
         const order = await this.assertOwner(ctx, orderId);
         const withCustomer = await this.connection.getRepository(ctx, core_1.Order).findOne({
             where: { id: order.id },
@@ -108,8 +108,12 @@ let RiderTaskService = RiderTaskService_1 = class RiderTaskService {
             || String((_d = (_c = withCustomer === null || withCustomer === void 0 ? void 0 : withCustomer.customer) === null || _c === void 0 ? void 0 : _c.phoneNumber) !== null && _d !== void 0 ? _d : '').trim()
             || String((_f = (_e = withCustomer === null || withCustomer === void 0 ? void 0 : withCustomer.shippingAddress) === null || _e === void 0 ? void 0 : _e.phone) !== null && _f !== void 0 ? _f : '').trim()
             || null;
+        // 号码保护配置按订单所属渠道解析（与 riderNav 同口径）：骑手端 token 可能回落到默认渠道，
+        // 直接用 ctx.channelId 会取错渠道的隐私号开关/服务商配置。
+        const orderChannelId = Number((_j = (_h = ((order.channels) !== null && order.channels !== void 0 ? order.channels : [])[0]) === null || _h === void 0 ? void 0 : _h.id) !== null && _j !== void 0 ? _j : NaN);
+        const channelId = Number.isFinite(orderChannelId) && orderChannelId > 0 ? orderChannelId : ctx.channelId;
         return this.privacy.resolve(ctx, {
-            channelId: ctx.channelId,
+            channelId,
             orderCode: (_g = withCustomer === null || withCustomer === void 0 ? void 0 : withCustomer.code) !== null && _g !== void 0 ? _g : order.code,
             phone,
         });
