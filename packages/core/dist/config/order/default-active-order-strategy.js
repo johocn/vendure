@@ -2,8 +2,6 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DefaultActiveOrderStrategy = void 0;
 const errors_1 = require("../../common/error/errors");
-const transactional_connection_1 = require("../../connection/transactional-connection");
-const order_entity_1 = require("../../entity/order/order.entity");
 /**
  * @description
  * The default {@link ActiveOrderStrategy}, which uses the current {@link Session} to determine
@@ -15,7 +13,6 @@ const order_entity_1 = require("../../entity/order/order.entity");
  */
 class DefaultActiveOrderStrategy {
     async init(injector) {
-        this.connection = injector.get(transactional_connection_1.TransactionalConnection);
         // Lazy import these dependencies to avoid a circular dependency issue in NestJS.
         const { OrderService } = await import('../../service/services/order.service.js');
         const { SessionService } = await import('../../service/services/session.service.js');
@@ -30,13 +27,7 @@ class DefaultActiveOrderStrategy {
             throw new errors_1.InternalServerError('error.no-active-session');
         }
         let order = ctx.session.activeOrderId
-            ? await this.connection
-                .getRepository(ctx, order_entity_1.Order)
-                .createQueryBuilder('order')
-                .leftJoin('order.channels', 'channel')
-                .where('order.id = :orderId', { orderId: ctx.session.activeOrderId })
-                .andWhere('channel.id = :channelId', { channelId: ctx.channelId })
-                .getOne()
+            ? await this.orderService.findActiveOrderInChannel(ctx, ctx.session.activeOrderId)
             : undefined;
         if (order && order.active === false) {
             // edge case where an inactive order may not have been

@@ -309,7 +309,7 @@ let OrderService = class OrderService {
     async getActiveOrderForUser(ctx, userId) {
         const customer = await this.customerService.findOneByUserId(ctx, userId);
         if (customer) {
-            const activeOrder = await this.connection
+            const qb = this.connection
                 .getRepository(ctx, order_entity_1.Order)
                 .createQueryBuilder('order')
                 .innerJoinAndSelect('order.channels', 'channel', 'channel.id = :channelId', {
@@ -319,12 +319,53 @@ let OrderService = class OrderService {
                 .leftJoinAndSelect('order.shippingLines', 'shippingLines')
                 .where('order.active = :active', { active: true })
                 .andWhere('order.customer.id = :customerId', { customerId: customer.id })
-                .orderBy('order.createdAt', 'DESC')
-                .getOne();
+                .orderBy('order.createdAt', 'DESC');
+            await this.applyDefaultChannelExclusiveGuard(qb, ctx);
+            const activeOrder = await qb.getOne();
             if (activeOrder) {
                 return this.findOne(ctx, activeOrder.id);
             }
         }
+    }
+    /**
+     * @description
+     * 按「下单渠道」严格解析指定活跃订单（供会话与活跃订单策略复用）。
+     *
+     * `assignToCurrentChannel` 会把新订单同时挂到 [ctx.channelId, 默认渠道]，
+     * 默认渠道按 channel 过滤会命中所有卖家渠道的订单；此方法复用
+     * {@link applyDefaultChannelExclusiveGuard} 的判定，避免切换 `vendure-token`
+     * 后把卖家渠道的购物车误当成默认渠道的活跃订单。
+     */
+    async findActiveOrderInChannel(ctx, orderId) {
+        var _a;
+        const qb = this.connection
+            .getRepository(ctx, order_entity_1.Order)
+            .createQueryBuilder('order')
+            .leftJoin('order.channels', 'channel')
+            .where('order.id = :orderId', { orderId })
+            .andWhere('channel.id = :channelId', { channelId: ctx.channelId });
+        await this.applyDefaultChannelExclusiveGuard(qb, ctx);
+        return (_a = (await qb.getOne())) !== null && _a !== void 0 ? _a : undefined;
+    }
+    /**
+     * @description
+     * 渠道隔离守卫：本仓库 `ChannelService.assignToCurrentChannel` 会把新实体同时挂到
+     * [ctx.channelId, 默认渠道]。卖家渠道之间按 channel 过滤天然隔离（订单只含「自己 + 默认」），
+     * 但默认渠道会命中所有卖家订单 → 默认渠道与卖家渠道共享活跃购物车。
+     * 因此默认渠道只认「仅属于默认渠道」的订单；卖家渠道按 channel 命中即可。
+     *
+     * 注意：不改订单的默认渠道归属（默认渠道视角的订单查询、支付回调按 `order.channels`
+     * 交集定位渠道都依赖它），只在活跃订单解析处收口。
+     */
+    async applyDefaultChannelExclusiveGuard(qb, ctx) {
+        const defaultChannel = await this.channelService.getDefaultChannel(ctx);
+        if (!(0, utils_1.idsAreEqual)(defaultChannel.id, ctx.channelId)) {
+            return;
+        }
+        qb.andWhere(`NOT EXISTS (
+                SELECT 1 FROM order_channels_channel oc_other
+                WHERE oc_other."orderId" = order.id AND oc_other."channelId" != :defaultChannelGuardId
+            )`, { defaultChannelGuardId: defaultChannel.id });
     }
     /**
      * @description

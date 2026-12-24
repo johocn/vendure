@@ -4,7 +4,6 @@ import { RequestContext } from '../../../api/common/request-context';
 import { InternalServerError, UserInputError } from '../../../common/error/errors';
 import { idsAreEqual } from '../../../common/utils';
 import { ConfigService } from '../../../config/config.service';
-import { TransactionalConnection } from '../../../connection/transactional-connection';
 import { Order } from '../../../entity/order/order.entity';
 import { OrderService } from '../../services/order.service';
 import { SessionService } from '../../services/session.service';
@@ -20,7 +19,6 @@ export class ActiveOrderService {
     constructor(
         private sessionService: SessionService,
         private orderService: OrderService,
-        private connection: TransactionalConnection,
         private configService: ConfigService,
     ) {}
 
@@ -41,13 +39,7 @@ export class ActiveOrderService {
             throw new InternalServerError('error.no-active-session');
         }
         let order = ctx.session.activeOrderId
-            ? await this.connection
-                  .getRepository(ctx, Order)
-                  .createQueryBuilder('order')
-                  .leftJoin('order.channels', 'channel')
-                  .where('order.id = :orderId', { orderId: ctx.session.activeOrderId })
-                  .andWhere('channel.id = :channelId', { channelId: ctx.channelId })
-                  .getOne()
+            ? await this.orderService.findActiveOrderInChannel(ctx, ctx.session.activeOrderId)
             : undefined;
         if (order && order.active === false) {
             // edge case where an inactive order may not have been

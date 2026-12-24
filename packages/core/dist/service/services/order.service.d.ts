@@ -115,6 +115,27 @@ export declare class OrderService {
     getActiveOrderForUser(ctx: RequestContext, userId: ID): Promise<Order | undefined>;
     /**
      * @description
+     * 按「下单渠道」严格解析指定活跃订单（供会话与活跃订单策略复用）。
+     *
+     * `assignToCurrentChannel` 会把新订单同时挂到 [ctx.channelId, 默认渠道]，
+     * 默认渠道按 channel 过滤会命中所有卖家渠道的订单；此方法复用
+     * {@link applyDefaultChannelExclusiveGuard} 的判定，避免切换 `vendure-token`
+     * 后把卖家渠道的购物车误当成默认渠道的活跃订单。
+     */
+    findActiveOrderInChannel(ctx: RequestContext, orderId: ID): Promise<Order | undefined>;
+    /**
+     * @description
+     * 渠道隔离守卫：本仓库 `ChannelService.assignToCurrentChannel` 会把新实体同时挂到
+     * [ctx.channelId, 默认渠道]。卖家渠道之间按 channel 过滤天然隔离（订单只含「自己 + 默认」），
+     * 但默认渠道会命中所有卖家订单 → 默认渠道与卖家渠道共享活跃购物车。
+     * 因此默认渠道只认「仅属于默认渠道」的订单；卖家渠道按 channel 命中即可。
+     *
+     * 注意：不改订单的默认渠道归属（默认渠道视角的订单查询、支付回调按 `order.channels`
+     * 交集定位渠道都依赖它），只在活跃订单解析处收口。
+     */
+    private applyDefaultChannelExclusiveGuard;
+    /**
+     * @description
      * Creates a new, empty Order. If a `userId` is passed, the Order will get associated with that
      * User's Customer account.
      */

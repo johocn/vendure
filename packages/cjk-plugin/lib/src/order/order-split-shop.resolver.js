@@ -38,7 +38,7 @@ let OrderSplitShopResolver = class OrderSplitShopResolver {
             order = await this.orderService.getActiveOrderForUser(ctx, ctx.activeUserId);
         }
         else if ((_a = ctx.session) === null || _a === void 0 ? void 0 : _a.activeOrderId) {
-            order = (await this.orderService.findOne(ctx, ctx.session.activeOrderId));
+            order = await this.orderService.findActiveOrderInChannel(ctx, ctx.session.activeOrderId);
         }
         if (!order)
             throw new core_1.UserInputError('NO_ACTIVE_ORDER');

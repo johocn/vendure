@@ -17,7 +17,7 @@ export class OrderBoxShopResolver {
         if (ctx.activeUserId) {
             order = await this.orderService.getActiveOrderForUser(ctx, ctx.activeUserId);
         } else if (ctx.session?.activeOrderId) {
-            order = (await this.orderService.findOne(ctx, ctx.session.activeOrderId)) ?? undefined;
+            order = await this.orderService.findActiveOrderInChannel(ctx, ctx.session.activeOrderId);
         }
         if (!order) throw new UserInputError(translateError(ctx, 'NO_ACTIVE_ORDER'));
         return order;

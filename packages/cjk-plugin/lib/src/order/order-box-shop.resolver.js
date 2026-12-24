@@ -25,13 +25,13 @@ let OrderBoxShopResolver = class OrderBoxShopResolver {
     }
     /** 解析当前活动订单（兼容匿名与登录用户，同 PickupShopResolver 模式） */
     async resolveActiveOrder(ctx) {
-        var _a, _b;
+        var _a;
         let order;
         if (ctx.activeUserId) {
             order = await this.orderService.getActiveOrderForUser(ctx, ctx.activeUserId);
         }
         else if ((_a = ctx.session) === null || _a === void 0 ? void 0 : _a.activeOrderId) {
-            order = (_b = (await this.orderService.findOne(ctx, ctx.session.activeOrderId))) !== null && _b !== void 0 ? _b : undefined;
+            order = await this.orderService.findActiveOrderInChannel(ctx, ctx.session.activeOrderId);
         }
         if (!order)
             throw new core_1.UserInputError((0, i18n_messages_1.translateError)(ctx, 'NO_ACTIVE_ORDER'));

@@ -1,6 +1,5 @@
 import { RequestContext } from '../../api/common/request-context';
 import { Injector } from '../../common/injector';
-import { Order } from '../../entity/order/order.entity';
 import { ActiveOrderStrategy } from './active-order-strategy';
 /**
  * @description
@@ -12,11 +11,10 @@ import { ActiveOrderStrategy } from './active-order-strategy';
  * @docsCategory orders
  */
 export declare class DefaultActiveOrderStrategy implements ActiveOrderStrategy {
-    private connection;
     private orderService;
     private sessionService;
     name: 'default-active-order-strategy';
     init(injector: Injector): Promise<void>;
-    createActiveOrder(ctx: RequestContext): Promise<Order>;
-    determineActiveOrder(ctx: RequestContext): Promise<Order | undefined>;
+    createActiveOrder(ctx: RequestContext): Promise<import("../..").Order>;
+    determineActiveOrder(ctx: RequestContext): Promise<import("../..").Order | undefined>;
 }

@@ -2535,6 +2535,10 @@ function mergeCustomFields<T extends { name: string }>(
                 extend type Query {
                     myOrdersAcrossChannels(options: OrderListOptions): OrderList!
                 }
+                # 按订单号跨渠道查本人订单（支付结果页轮询其他店铺订单用，严格校验归属）
+                extend type Query {
+                    myOrderByCode(code: String!): Order
+                }
 
                 # ===== C 端「取消订单」 =====
                 # core 的 cancelOrder 仅在 admin-api（shop-api 无同名 mutation），此处补齐顾客自助取消：

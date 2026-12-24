@@ -14,8 +14,6 @@ const common_1 = require("@nestjs/common");
 const errors_1 = require("../../../common/error/errors");
 const utils_1 = require("../../../common/utils");
 const config_service_1 = require("../../../config/config.service");
-const transactional_connection_1 = require("../../../connection/transactional-connection");
-const order_entity_1 = require("../../../entity/order/order.entity");
 const order_service_1 = require("../../services/order.service");
 const session_service_1 = require("../../services/session.service");
 /**
@@ -25,10 +23,9 @@ const session_service_1 = require("../../services/session.service");
  * @docsCategory orders
  */
 let ActiveOrderService = class ActiveOrderService {
-    constructor(sessionService, orderService, connection, configService) {
+    constructor(sessionService, orderService, configService) {
         this.sessionService = sessionService;
         this.orderService = orderService;
-        this.connection = connection;
         this.configService = configService;
     }
     async getOrderFromContext(ctx, createIfNotExists = false) {
@@ -36,13 +33,7 @@ let ActiveOrderService = class ActiveOrderService {
             throw new errors_1.InternalServerError('error.no-active-session');
         }
         let order = ctx.session.activeOrderId
-            ? await this.connection
-                .getRepository(ctx, order_entity_1.Order)
-                .createQueryBuilder('order')
-                .leftJoin('order.channels', 'channel')
-                .where('order.id = :orderId', { orderId: ctx.session.activeOrderId })
-                .andWhere('channel.id = :channelId', { channelId: ctx.channelId })
-                .getOne()
+            ? await this.orderService.findActiveOrderInChannel(ctx, ctx.session.activeOrderId)
             : undefined;
         if (order && order.active === false) {
             // edge case where an inactive order may not have been
@@ -106,7 +97,6 @@ exports.ActiveOrderService = ActiveOrderService = __decorate([
     (0, common_1.Injectable)(),
     __metadata("design:paramtypes", [session_service_1.SessionService,
         order_service_1.OrderService,
-        transactional_connection_1.TransactionalConnection,
         config_service_1.ConfigService])
 ], ActiveOrderService);
 //# sourceMappingURL=active-order.service.js.map

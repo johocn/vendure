@@ -1,6 +1,5 @@
 import { RequestContext } from '../../../api/common/request-context';
 import { ConfigService } from '../../../config/config.service';
-import { TransactionalConnection } from '../../../connection/transactional-connection';
 import { Order } from '../../../entity/order/order.entity';
 import { OrderService } from '../../services/order.service';
 import { SessionService } from '../../services/session.service';
@@ -13,9 +12,8 @@ import { SessionService } from '../../services/session.service';
 export declare class ActiveOrderService {
     private sessionService;
     private orderService;
-    private connection;
     private configService;
-    constructor(sessionService: SessionService, orderService: OrderService, connection: TransactionalConnection, configService: ConfigService);
+    constructor(sessionService: SessionService, orderService: OrderService, configService: ConfigService);
     /**
      * @description
      * Gets the active Order object from the current Session. Optionally can create a new Order if

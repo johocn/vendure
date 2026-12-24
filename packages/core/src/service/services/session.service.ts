@@ -112,10 +112,17 @@ export class SessionService implements EntitySubscriberInterface, OnModuleInit {
         sessionToken?: string,
     ): Promise<AuthenticatedSession> {
         const token = sessionToken ?? (await this.generateSessionToken());
-        const guestOrder =
-            ctx.session && ctx.session.activeOrderId
-                ? await this.orderService.findOne(ctx, ctx.session.activeOrderId)
+        let guestOrder: Order | undefined;
+        if (ctx.session && ctx.session.activeOrderId) {
+            // 按「下单渠道」严格判定（默认渠道不与卖家渠道共享订单），通过后再取完整关系
+            const guestOrderInChannel = await this.orderService.findActiveOrderInChannel(
+                ctx,
+                ctx.session.activeOrderId,
+            );
+            guestOrder = guestOrderInChannel
+                ? await this.orderService.findOne(ctx, guestOrderInChannel.id)
                 : undefined;
+        }
         const existingOrder = await this.orderService.getActiveOrderForUser(ctx, user.id);
         const activeOrder = await this.orderService.mergeOrders(ctx, user, guestOrder, existingOrder);
 

@@ -133,6 +133,35 @@ let MyOrdersShopResolver = class MyOrdersShopResolver {
         return { items, totalItems };
     }
     /**
+     * C 端按订单号跨渠道查单（支付结果页轮询 / 批量结算多订单状态展示用）。
+     *
+     * `orderByCode` 按 ctx.channelId 过滤，批量结算里「全部结算」生成的其他店铺订单
+     * 用当前渠道 token 查会失败（FORBIDDEN/查不到）。本字段按顾客维度跨全部渠道查，
+     * 严格校验归属（order.customer.id === 当前登录用户对应 customer），并回填来源渠道。
+     */
+    async myOrderByCode(ctx, code, relations) {
+        var _a, _b, _c;
+        if (!ctx.activeUserId) {
+            return null;
+        }
+        const customer = await this.customerService.findOneByUserId(ctx, ctx.activeUserId);
+        if (!customer) {
+            return null;
+        }
+        const [order] = await this.listQueryBuilder
+            .build(core_1.Order, { take: 1, sort: { id: 'DESC' } }, { ctx, relations: Array.from(new Set([...relations, 'channels'])) })
+            .andWhere('order.code = :code', { code })
+            .andWhere('order.customer.id = :customerId', { customerId: customer.id })
+            .getMany();
+        if (!order) {
+            return null;
+        }
+        const channel = ((_a = order.channels) !== null && _a !== void 0 ? _a : [])[0];
+        order.channelCode = (_b = channel === null || channel === void 0 ? void 0 : channel.code) !== null && _b !== void 0 ? _b : null;
+        order.channelName = ((_c = channel === null || channel === void 0 ? void 0 : channel.customFields) === null || _c === void 0 ? void 0 : _c.shopName) || (channel === null || channel === void 0 ? void 0 : channel.code) || null;
+        return order;
+    }
+    /**
      * C 端「取消订单」：
      * - 未支付/未履约（Created/AddingItems/ArrangingPayment）：释放库存分配后整体取消；
      *   core 的 cancelOrder 对 active 订单（如 ArrangingPayment）不会释放库存分配，
@@ -367,6 +396,16 @@ __decorate([
     __metadata("design:paramtypes", [core_1.RequestContext, Object, Array]),
     __metadata("design:returntype", Promise)
 ], MyOrdersShopResolver.prototype, "myOrdersAcrossChannels", null);
+__decorate([
+    (0, graphql_1.Query)(),
+    (0, core_1.Allow)(core_1.Permission.Authenticated),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('code')),
+    __param(2, (0, core_1.Relations)(core_1.Order)),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, String, Array]),
+    __metadata("design:returntype", Promise)
+], MyOrdersShopResolver.prototype, "myOrderByCode", null);
 __decorate([
     (0, core_1.Transaction)(),
     (0, graphql_1.Mutation)(),

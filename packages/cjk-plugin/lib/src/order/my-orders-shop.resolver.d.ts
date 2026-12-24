@@ -36,6 +36,14 @@ export declare class MyOrdersShopResolver {
      */
     myOrdersAcrossChannels(ctx: RequestContext, options: any, relations: string[]): Promise<PaginatedList<Order>>;
     /**
+     * C 端按订单号跨渠道查单（支付结果页轮询 / 批量结算多订单状态展示用）。
+     *
+     * `orderByCode` 按 ctx.channelId 过滤，批量结算里「全部结算」生成的其他店铺订单
+     * 用当前渠道 token 查会失败（FORBIDDEN/查不到）。本字段按顾客维度跨全部渠道查，
+     * 严格校验归属（order.customer.id === 当前登录用户对应 customer），并回填来源渠道。
+     */
+    myOrderByCode(ctx: RequestContext, code: string, relations: string[]): Promise<Order | null>;
+    /**
      * C 端「取消订单」：
      * - 未支付/未履约（Created/AddingItems/ArrangingPayment）：释放库存分配后整体取消；
      *   core 的 cancelOrder 对 active 订单（如 ArrangingPayment）不会释放库存分配，
