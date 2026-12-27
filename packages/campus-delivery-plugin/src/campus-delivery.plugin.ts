@@ -39,6 +39,7 @@ import { CampusRiderReview, CampusRiderSession, CampusRiderShift } from './rider
 import { P7OpsTablesMigration } from './migrations/p7-ops-tables';
 import { P8P0Migration } from './migrations/p8-p0-privacy-food-safety';
 import { P8P1PackingFeeMigration } from './migrations/p8-p1-packing-fee';
+import { P9ProductCardDisplayMigration } from './migrations/p9-product-card-display';
 import { P8P1AddonComboMigration } from './migrations/p8-p1-2-addon-combo';
 import { P8P1_4CloudPrintMigration } from './migrations/p8-p1-4-cloud-print-kds';
 import { P9P2MpListingMigration } from './migrations/p9-p2-mp-listing';
@@ -259,6 +260,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
         P7OpsTablesMigration,
         P8P0Migration,
         P8P1PackingFeeMigration,
+        P9ProductCardDisplayMigration,
         P8P1AddonComboMigration,
         P8P1_4CloudPrintMigration,
         P9P2MpListingMigration,
@@ -2281,6 +2283,10 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     remaining: Int
                     """取货店铺 ID（多商户，p48）；null=跟随渠道默认店铺"""
                     storeId: ID
+                    """划线价（分）；仅 > 当前售价时 C 端展示划线价与折扣"""
+                    originalPrice: Int
+                    """商品标签 CSV（如 '招牌,热销,新品,辣'）"""
+                    productTags: String
                 }
 
                 type CampusMerchantProductList {
@@ -2327,6 +2333,14 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     ok: Boolean!
                     """保存后的商品级打包费（分/件）；null=沿用店铺配置"""
                     packingFee: Int
+                }
+
+                type CampusMerchantProductDisplayResult {
+                    ok: Boolean!
+                    """保存后的划线价（分）；null=未设置"""
+                    originalPrice: Int
+                    """保存后的标签 CSV；null=未设置"""
+                    productTags: String
                 }
 
                 """每日限量/每人限购保存结果（§68）：remaining=null 表示不限"""
@@ -3017,6 +3031,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     campusEnsureDefaultShippingProfile(channelId: ID!): CampusEnsureProfileResult!
                     """设置商品级打包费（分/件）；传 null 清除，回落到店铺配置金额"""
                     campusMerchantSetProductPackingFee(productId: ID!, packingFee: Int): CampusMerchantPackingFeeResult!
+                    """设置商品卡展示：划线价（分）与标签 CSV；传 null 清除"""
+                    campusMerchantSetProductDisplay(productId: ID!, originalPrice: Int, productTags: String): CampusMerchantProductDisplayResult!
                     """每日限量 / 每人限购（§68）：传 null 或 0 = 不限"""
                     campusMerchantSetProductLimit(productId: ID!, dailyLimit: Int, perUserLimit: Int): CampusProductLimitResult!
                     """设置商品加料组（P1-2）：groups 为 AddonGroupConfig 的 JSON 字符串数组，空数组清除"""

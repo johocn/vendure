@@ -154,6 +154,9 @@ export const campusCustomFields: CustomFields = {
         { name: 'waimaiPerUserLimit', type: 'int', nullable: true },
         // 取货店铺归属（多商户，p48）：指向 campus_merchant_store.id，空=跟随渠道默认店铺
         { name: 'campusStoreId', type: 'string', nullable: true },
+        // 商品卡展示（首页/菜单）：划线价（分，仅 > 当前售价时展示）与标签 CSV（如 '招牌,热销,新品,辣'）
+        { name: 'waimaiOriginalPrice', type: 'int', nullable: true },
+        { name: 'waimaiProductTags', type: 'string', nullable: true },
     ],
     OrderLine: [
         // 加料选择快照（P1-2）：JSON 字符串 AddonSelection[]，仅存 {g,n} 引用，金额结算时按商品配置服务端计价

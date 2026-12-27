@@ -1256,6 +1256,18 @@ export class MerchantAdminResolver {
         return this.merchant.setProductPackingFee(ctx, productId, packingFee ?? null);
     }
 
+    /** 商品卡展示：划线价（分）+ 标签 CSV；均传 null 清除 */
+    @Mutation()
+    @Allow(CampusPermissions.CampusMerchant as any)
+    async campusMerchantSetProductDisplay(
+        @Ctx() ctx: RequestContext,
+        @Args('productId') productId: ID,
+        @Args({ name: 'originalPrice', type: () => Number, nullable: true }) originalPrice?: number | null,
+        @Args({ name: 'productTags', type: () => String, nullable: true }) productTags?: string | null,
+    ) {
+        return this.merchant.setProductDisplay(ctx, productId, originalPrice ?? null, productTags ?? null);
+    }
+
     /** 每日限量 / 每人限购（§68）：传 null 或 0 = 不限 */
     @Mutation()
     @Allow(CampusPermissions.CampusMerchant as any)

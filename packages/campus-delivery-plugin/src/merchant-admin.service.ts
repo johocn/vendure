@@ -7200,6 +7200,8 @@ export class MerchantAdminService {
             + 'p."customFieldsWaimaicombo" AS "combo", '
             + 'p."customFieldsWaimaidailylimit" AS "dailyLimit", '
             + 'p."customFieldsWaimaiperuserlimit" AS "perUserLimit", '
+            + 'p."customFieldsWaimaioriginalprice" AS "originalPrice", '
+            + 'p."customFieldsWaimaiproducttags" AS "productTags", '
             + 'p."customFieldsCampusstoreid" AS "storeId", '
             + '(SELECT COUNT(*)::int FROM product_variant pv WHERE pv."productId" = p.id AND pv."deletedAt" IS NULL) AS "variantCount" '
             + 'FROM product p '
@@ -7236,6 +7238,8 @@ export class MerchantAdminService {
                 combo: r.combo == null ? null : String(r.combo),
                 dailyLimit: normalizeLimit(r.dailyLimit),
                 perUserLimit: normalizeLimit(r.perUserLimit),
+                originalPrice: r.originalPrice == null ? null : Number(r.originalPrice),
+                productTags: r.productTags == null || String(r.productTags).trim() === '' ? null : String(r.productTags),
                 storeId: r.storeId == null || String(r.storeId).trim() === '' ? null : String(r.storeId),
                 soldToday: soldMap.get(Number(r.productId)) ?? 0,
                 remaining: remainingOf(normalizeLimit(r.dailyLimit), soldMap.get(Number(r.productId)) ?? 0),
@@ -7360,6 +7364,41 @@ export class MerchantAdminService {
             customFields: { waimaiPackingFee: value },
         } as any);
         return { ok: true, packingFee: value };
+    }
+
+    /** 商品卡展示：划线价（分，null 清除）+ 标签 CSV（null/空清除，最多 5 个、去重、总长 ≤ 64） */
+    async setProductDisplay(
+        ctx: RequestContext,
+        productId: ID,
+        originalPrice: number | null,
+        productTags: string | null,
+    ) {
+        await this.assertProductInChannel(ctx, productId);
+        let price: number | null = null;
+        if (originalPrice != null) {
+            const n = Number(originalPrice);
+            if (!Number.isFinite(n) || n < 0) throw new UserInputError('划线价必须为不小于 0 的数字（分）');
+            if (n > 10_000_000) throw new UserInputError('划线价超出允许上限（10000000 分 = 100000 元）');
+            price = Math.round(n) || null;
+        }
+        let tags: string | null = null;
+        if (productTags != null) {
+            const list = String(productTags)
+                .split(/[,，]/)
+                .map(t => t.trim())
+                .filter(Boolean);
+            const deduped: string[] = [];
+            for (const t of list) {
+                if (!deduped.includes(t)) deduped.push(t.slice(0, 12));
+                if (deduped.length >= 5) break;
+            }
+            const joined = deduped.join(',');
+            tags = joined ? joined.slice(0, 64) : null;
+        }
+        await this.connection.getRepository(ctx, Product).update(productId, {
+            customFields: { waimaiOriginalPrice: price, waimaiProductTags: tags },
+        } as any);
+        return { ok: true, originalPrice: price, productTags: tags };
     }
 
     /** 每日限量 / 每人限购（§68）：null 或 0 = 不限；每人限购不得大于每日限量 */
