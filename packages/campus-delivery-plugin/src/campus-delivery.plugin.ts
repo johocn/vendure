@@ -3647,6 +3647,12 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     logo: String
                     tags: [String!]!
                     monthlySales: Int!
+                    """店铺评分（1 位小数，无评价为 null）"""
+                    rating: Float
+                    """店铺已通过审核的主评数量"""
+                    reviewCount: Int!
+                    """招牌菜（按商品月售/评分排序最多 3 个）"""
+                    featuredProducts: [WaimaiStoreFeaturedProduct!]!
                     promoText: String
                     paused: Boolean!
                     routesEnabled: [String!]!
@@ -3689,6 +3695,16 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     packingFeeCap: Int
                     """C 端展示名称（空=打包费）"""
                     packingFeeLabel: String
+                }
+
+                type WaimaiStoreFeaturedProduct {
+                    productId: ID!
+                    variantId: ID!
+                    name: String!
+                    image: String
+                    """价格（分）"""
+                    price: Int!
+                    monthlySales: Int!
                 }
 
                 """单店进店凭证：C 端按 channelId 换取渠道 token（服务端限流，避免列表批量暴露）"""

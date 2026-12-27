@@ -11,12 +11,28 @@ import { SEARCH_ASSIST_PROVIDER_NAMES } from './search-assist';
 import { normalizeLimit, queryDailySold, remainingOf } from './daily-limit';
 import { closedToday, safeClosureDates } from './closure-calendar';
 
+export interface WaimaiStoreFeaturedProduct {
+    productId: number;
+    variantId: number;
+    name: string;
+    image: string | null;
+    /** 价格（分） */
+    price: number;
+    monthlySales: number;
+}
+
 export interface WaimaiStore {
     channelId: number;
     name: string;
     logo: string | null;
     tags: string[];
     monthlySales: number;
+    /** 店铺评分（1 位小数，无评价为 null） */
+    rating: number | null;
+    /** 店铺已通过审核的主评数量 */
+    reviewCount: number;
+    /** 招牌菜（按商品月售/评分排序最多 3 个） */
+    featuredProducts: WaimaiStoreFeaturedProduct[];
     promoText: string | null;
     paused: boolean;
     routesEnabled: string[];
@@ -421,6 +437,8 @@ export class WaimaiStoreService {
         } catch {
             // 统计失败时不过滤，避免误伤整页店铺列表
         }
+        const ratings = await this.loadStoreRatings(ctx);
+        const featuredByChannel = await this.loadFeaturedProducts(ctx);
         const stores: WaimaiStore[] = [];
         const now = Date.now();
         for (const ch of channels) {
@@ -446,6 +464,9 @@ export class WaimaiStoreService {
                     ? cf.waimaiTags.split(',').map((t: string) => t.trim()).filter(Boolean)
                     : [],
                 monthlySales: cf.waimaiMonthlySales ?? 0,
+                rating: ratings.get(Number(ch.id))?.rating ?? null,
+                reviewCount: ratings.get(Number(ch.id))?.reviewCount ?? 0,
+                featuredProducts: featuredByChannel.get(Number(ch.id)) ?? [],
                 promoText: cf.waimaiPromoText ?? null,
                 paused: cfg.paused,
                 routesEnabled: cfg.routesEnabled ?? [],
@@ -481,6 +502,97 @@ export class WaimaiStoreService {
             });
         }
         return stores;
+    }
+
+    /** 店铺评分聚合：按渠道统计已通过审核的主评平均分与数量（失败不阻断首页） */
+    private async loadStoreRatings(ctx: RequestContext): Promise<Map<number, { rating: number; reviewCount: number }>> {
+        const map = new Map<number, { rating: number; reviewCount: number }>();
+        try {
+            const rows: Array<{ channelId: any; avg_rating: any; cnt: any }> = await this.connection.rawConnection.query(
+                `SELECT "channelId" AS "channelId", AVG(rating) AS avg_rating, COUNT(*) AS cnt
+                   FROM review
+                  WHERE status = 'approved' AND "parentId" IS NULL
+                  GROUP BY "channelId"`,
+            );
+            for (const r of rows) {
+                const cnt = Number(r.cnt) || 0;
+                const avg = Number(r.avg_rating);
+                if (cnt > 0 && Number.isFinite(avg)) {
+                    map.set(Number(r.channelId), {
+                        rating: Math.round(avg * 10) / 10,
+                        reviewCount: cnt,
+                    });
+                }
+            }
+        } catch {
+            // 评价表不可用时不阻断首页
+        }
+        return map;
+    }
+
+    /** 每店招牌菜：启用商品按月售降序、评分降序取前 3，带首个可售变体（失败不阻断首页） */
+    private async loadFeaturedProducts(ctx: RequestContext): Promise<Map<number, WaimaiStoreFeaturedProduct[]>> {
+        const map = new Map<number, WaimaiStoreFeaturedProduct[]>();
+        try {
+            const products: any[] = await this.connection
+                .getRepository(ctx, 'Product')
+                .createQueryBuilder('p')
+                .leftJoinAndSelect('p.channels', 'ch')
+                .leftJoinAndSelect('p.translations', 'pt')
+                .leftJoinAndSelect('p.featuredAsset', 'fa')
+                .leftJoinAndSelect('p.variants', 'v')
+                .leftJoinAndSelect('v.productVariantPrices', 'pvp')
+                .where('p.enabled = :enabled', { enabled: true })
+                .andWhere('p.deletedAt IS NULL')
+                .getMany();
+            const buckets = new Map<
+                number,
+                Array<{ p: any; name: string; sales: number; rating: number; variant: any; price: number }>
+            >();
+            for (const p of products) {
+                const cf = (p.customFields ?? {}) as any;
+                if (cf.waimaiSoldOut) continue;
+                const variants = (p.variants ?? []).filter((v: any) => v.enabled !== false);
+                if (!variants.length) continue;
+                const translations: any[] = p.translations ?? [];
+                const name = String(
+                    (translations.find(t => t.languageCode === 'zh_Hans') ?? translations[0])?.name ??
+                        p.name ??
+                        '',
+                );
+                const variant = variants
+                    .slice()
+                    .sort((a: any, b: any) => Number(a.priceWithTax ?? 0) - Number(b.priceWithTax ?? 0))[0];
+                const sales = Number(cf.waimaiMonthlySales ?? 0) || 0;
+                const rating = Number(cf.reviewRating ?? 0) || 0;
+                for (const ch of p.channels ?? []) {
+                    const cid = Number(ch.id);
+                    const priceRow = (variant.productVariantPrices ?? []).find(
+                        (pp: any) => Number(pp.channelId) === cid,
+                    );
+                    const price = Number(priceRow?.price ?? variant.priceWithTax ?? 0) || 0;
+                    if (!buckets.has(cid)) buckets.set(cid, []);
+                    buckets.get(cid)!.push({ p, name, sales, rating, variant, price });
+                }
+            }
+            for (const [cid, list] of buckets) {
+                list.sort((a, b) =>
+                    b.sales - a.sales ||
+                    b.rating - a.rating ||
+                    Number(a.p.id) - Number(b.p.id));
+                map.set(cid, list.slice(0, 3).map(x => ({
+                    productId: Number(x.p.id),
+                    variantId: Number(x.variant.id),
+                    name: x.name,
+                    image: x.p.featuredAsset?.preview ?? null,
+                    price: x.price,
+                    monthlySales: x.sales,
+                })));
+            }
+        } catch {
+            // 商品表查询异常时不阻断首页
+        }
+        return map;
     }
 
     /**

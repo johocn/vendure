@@ -44,6 +44,7 @@ describe('WaimaiStoreService.listStores', () => {
         expect(list[0]).toEqual({
             channelId: 2, name: '一食堂麻辣香锅',
             logo: '/static/a.webp', tags: ['米饭快餐', '夜宵'], monthlySales: 320,
+            rating: null, reviewCount: 0, featuredProducts: [],
             promoText: '满20减4',
             paused: false, routesEnabled: ['R1', 'R3'],
             r1Available: false,
@@ -63,6 +64,42 @@ describe('WaimaiStoreService.listStores', () => {
             packingFeeCap: null, packingFeeLabel: null,
         });
     });
+    it('评分与招牌菜：按渠道聚合评价，按商品月售取前 3 并跳过售罄', async () => {
+        const env = makeEnv({
+            configs: [{ channelId: 2, paused: false, routesEnabled: ['R3'] }],
+            channels: [{ id: 2, code: 'shop', customFields: { industryType: 'catering' } }],
+        });
+        (env.svc as any).connection.rawConnection.query = vi.fn(async (sql: string) => {
+            if (/FROM review/.test(sql)) return [{ channelId: 2, avg_rating: 4.76, cnt: 10 }];
+            if (/COUNT\(pv\.id\)/.test(sql)) return [{ channelId: 2, cnt: 5 }];
+            return [];
+        });
+        env.repoByEntity.Product = {
+            createQueryBuilder: () => {
+                const qb: any = {
+                    leftJoinAndSelect: () => qb,
+                    where: () => qb,
+                    andWhere: () => qb,
+                    getMany: async () => [
+                        { id: 11, name: '招牌A', customFields: { waimaiMonthlySales: 50 }, featuredAsset: { preview: '/a.jpg' }, channels: [{ id: 2 }], variants: [{ id: 101, enabled: true, priceWithTax: 1200 }, { id: 102, enabled: true, priceWithTax: 1000 }] },
+                        { id: 12, name: '招牌B', customFields: { waimaiMonthlySales: 80 }, featuredAsset: null, channels: [{ id: 2 }], variants: [{ id: 103, enabled: true, priceWithTax: 800 }] },
+                        { id: 13, name: '售罄菜', customFields: { waimaiMonthlySales: 999, waimaiSoldOut: true }, channels: [{ id: 2 }], variants: [{ id: 104, enabled: true, priceWithTax: 500 }] },
+                        { id: 14, name: '招牌C', customFields: { waimaiMonthlySales: 20 }, channels: [{ id: 2 }], variants: [{ id: 105, enabled: true, priceWithTax: 600 }] },
+                        { id: 15, name: '招牌D', customFields: { waimaiMonthlySales: 10 }, channels: [{ id: 2 }], variants: [{ id: 106, enabled: true, priceWithTax: 300 }] },
+                    ],
+                };
+                return qb;
+            },
+        };
+        const list = await env.svc.listStores({} as any);
+        expect(list[0].rating).toBe(4.8);
+        expect(list[0].reviewCount).toBe(10);
+        expect(list[0].featuredProducts.map((p: any) => p.name)).toEqual(['招牌B', '招牌A', '招牌C']);
+        expect(list[0].featuredProducts[0].variantId).toBe(103);
+        expect(list[0].featuredProducts[1].price).toBe(1000);
+        expect(list[0].featuredProducts[1].image).toBe('/a.jpg');
+    });
+
     it('空店铺不上首页：无已上架商品的渠道被过滤', async () => {
         const env = makeEnv({
             configs: [
