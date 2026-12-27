@@ -69,4 +69,12 @@ export class PaymentProfileAdminResolver {
         await this.service.setTenantDefault(ctx, id);
         return true;
     }
+
+    /** 租户从全局支付档案导入一份本店档案（幂等） */
+    @Mutation()
+    @Transaction()
+    @Allow(paymentProfilePermission.Permission)
+    async importGlobalPaymentProfile(@Ctx() ctx: RequestContext, @Args('profileId') profileId: ID) {
+        return this.service.importGlobalProfile(ctx, profileId);
+    }
 }

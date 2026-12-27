@@ -506,6 +506,98 @@ export class ShippingProfileService {
         return profile ?? undefined;
     }
 
+    /** 本租户自建配送档案（含停用） */
+    async findTenantProfiles(ctx: RequestContext): Promise<ShippingProfile[]> {
+        const items = await this.connection
+            .getRepository(ctx, ShippingProfile)
+            .createQueryBuilder('sp')
+            .leftJoinAndSelect('sp.shippingMethods', 'sm')
+            .leftJoinAndSelect('sp.pickupLocations', 'pl')
+            .where('sp.isGlobal = :isGlobal AND sp.ownerChannelId = :channelId', {
+                isGlobal: false,
+                channelId: ctx.channelId,
+            })
+            .getMany();
+        await this.attachMethodConfigs(ctx, items);
+        return items;
+    }
+
+    /** 当前渠道已挂载的配送方式（含翻译 name） */
+    async getChannelShippingMethods(ctx: RequestContext, channelId: ID = ctx.channelId): Promise<any[]> {
+        const cid = Number.isFinite(Number(channelId)) ? Number(channelId) : channelId;
+        return this.connection
+            .getRepository(ctx, 'ShippingMethod')
+            .createQueryBuilder('sm')
+            .leftJoinAndSelect('sm.translations', 't')
+            .innerJoin('sm.channels', 'ch')
+            .where('ch.id = :channelId', { channelId: cid })
+            .getMany();
+    }
+
+    /**
+     * 租户从全局配送档案导入一份本店档案（可编辑、可停用/启用、可设默认）。
+     * 配送方式按 code → 同计算器（calculator.code）映射到当前渠道已挂载的实例；
+     * 重复导入幂等返回已导入档案。
+     */
+    async importGlobalProfile(ctx: RequestContext, globalProfileId: ID): Promise<ShippingProfile> {
+        const repo = this.connection.getRepository(ctx, ShippingProfile);
+        const global = await repo.findOne({
+            where: { id: globalProfileId as any },
+            relations: ['shippingMethods', 'pickupLocations'],
+        });
+        if (!global) throw new EntityNotFoundError('ShippingProfile', globalProfileId);
+        if (!global.isGlobal) throw new UserInputError('只能从全局配送档案导入');
+        const code = `${global.code}-c${ctx.channelId}`;
+        const existing = await repo.findOne({
+            where: { isGlobal: false, ownerChannelId: ctx.channelId as any, code } as any,
+        });
+        if (existing) return (await this.findOne(ctx, existing.id)) as ShippingProfile;
+
+        const channelMethods = await this.getChannelShippingMethods(ctx, ctx.channelId);
+        const byCode = new Map<string, any>(channelMethods.map(m => [m.code, m]));
+        const byCalc = new Map<string, any>();
+        for (const m of channelMethods) {
+            const calc = (m as any).calculator?.code;
+            if (calc && !byCalc.has(calc)) byCalc.set(calc, m);
+        }
+        const globalCfgs = await this.getMethodConfigsByProfile(ctx, global.id);
+        const cfgByMethodId = new Map(globalCfgs.map(c => [String(c.shippingMethodId), c]));
+        const mapped: Array<{ method: any; cfg?: any }> = [];
+        const seen = new Set<string>();
+        for (const sm of global.shippingMethods ?? []) {
+            const calc = (sm as any).calculator?.code;
+            const m = byCode.get((sm as any).code) ?? (calc ? byCalc.get(calc) : undefined);
+            if (!m || seen.has(String(m.id))) continue;
+            seen.add(String(m.id));
+            mapped.push({ method: m, cfg: cfgByMethodId.get(String(sm.id)) });
+        }
+        if (!mapped.length) {
+            throw new UserInputError('该全局档案中的配送方式当前渠道均未开通，请先开通配送方式');
+        }
+        const profile = new ShippingProfile({
+            name: global.name,
+            description: global.description,
+            code,
+            isGlobal: false,
+            enabled: true,
+            isTenantDefault: false,
+            freeShippingThreshold: global.freeShippingThreshold,
+            requiresAddress: global.requiresAddress,
+            requiresContact: global.requiresContact,
+            ownerChannelId: ctx.channelId,
+            paymentProfileId: null,
+        } as any);
+        profile.channels = [ctx.channel];
+        profile.shippingMethods = mapped.map(x => ({ id: x.method.id } as any));
+        profile.pickupLocations = (global.pickupLocations ?? []).map(p => ({ id: p.id } as any));
+        await repo.save(profile);
+        const configs = mapped
+            .filter(x => x.cfg)
+            .map(x => ({ shippingMethodId: x.method.id, mode: x.cfg.mode, options: x.cfg.options }));
+        if (configs.length) await this.replaceMethodConfigs(ctx, profile.id, configs);
+        return (await this.findOne(ctx, profile.id)) as ShippingProfile;
+    }
+
     /**
      * 取配送档案绑定的支付档案；
      * 未绑定时回退到对应租户的默认支付档案（复用 PaymentProfileService.getTenantDefault）。

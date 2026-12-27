@@ -25,8 +25,9 @@ export const OFFICIAL_ROLE_TEMPLATES: RoleTemplate[] = [
             Permission.ReadAsset, Permission.CreateAsset, Permission.UpdateAsset, Permission.DeleteAsset,
             Permission.ReadCollection, Permission.CreateCollection, Permission.UpdateCollection, Permission.DeleteCollection,
             Permission.ReadShippingMethod, Permission.CreateShippingMethod, Permission.UpdateShippingMethod, Permission.DeleteShippingMethod,
-            'ShippingProfile',
+            'ShippingProfile', 'ShippingTemplateRead', 'ShippingMethodFromTemplate',
             Permission.ReadPaymentMethod, Permission.CreatePaymentMethod, Permission.UpdatePaymentMethod, Permission.DeletePaymentMethod,
+            'PaymentProfile', 'PaymentTemplateRead', 'PaymentMethodFromTemplate',
             // 租户物理网点管理（方案3）：仓库/网点增删改
             Permission.CreateStockLocation, Permission.UpdateStockLocation, Permission.DeleteStockLocation,
             // 自提点管理（pickup admin resolver 需专用权限）

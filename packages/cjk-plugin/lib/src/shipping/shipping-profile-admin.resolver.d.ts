@@ -17,6 +17,8 @@ export declare class ShippingProfileAdminResolver {
     deleteShippingProfile(ctx: RequestContext, id: ID): Promise<boolean>;
     assignShippingProfile(ctx: RequestContext, variantIds: ID[], profileId: ID): Promise<boolean>;
     setTenantDefaultShippingProfile(ctx: RequestContext, id: ID): Promise<boolean>;
+    /** 租户从全局配送档案导入一份本店档案（幂等） */
+    importGlobalShippingProfile(ctx: RequestContext, profileId: ID): Promise<import("./shipping-profile.entity").ShippingProfile>;
     /**
      * 手动重建本渠道的配送筛选索引（facet 只在档案写操作时维护，存量渠道需要补一次）。
      * 与档案变更时的静默同步不同，这里失败要抛错——用户是显式点「重建」。

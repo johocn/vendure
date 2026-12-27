@@ -83,8 +83,12 @@ let DefaultDataService = class DefaultDataService {
             { name: '余额支付模板', run: c => this.seedBalancePayPaymentTemplate(c) },
             { name: '聚合码支付模板', run: c => this.seedAggregatePaymentTemplate(c) },
             { name: '固定聚合码支付模板', run: c => this.seedFixedAggregatePaymentTemplate(c) },
+            // 全局支付档案：微信支付 / 余额支付 / 货到付款（租户导入来源，见 docs/projects/vendure/12-payment-rules.md）
+            { name: '全局支付档案（微信/余额/货到付款）', run: c => this.paymentProfileService.ensureGlobalPaymentProfiles(c) },
             // 前 20 个官方自营租户（幂等，写入前检测 tenantNo 占用）
             { name: '官方自营租户 1-20', run: c => this.seedOfficialTenants(c) },
+            // 每个租户默认开通微信支付方案（本店档案，幂等；已存在则尊重租户开关）
+            { name: '租户默认微信支付方案', run: c => this.paymentProfileService.ensureTenantWechatProfilesForAllChannels(c) },
             // 为官方内置角色补齐 Authenticated 权限（幂等）
             { name: '官方角色 Authenticated 权限', run: c => this.ensureOfficialRolesAuthenticated(c) },
             // 存量渠道补齐 __customer_role__ 绑定（幂等）

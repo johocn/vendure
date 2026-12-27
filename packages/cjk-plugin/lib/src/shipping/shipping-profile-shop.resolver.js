@@ -62,10 +62,41 @@ let ShippingProfileShopResolver = class ShippingProfileShopResolver {
         return enriched;
     }
     async resolveShippingMethodsForChannel(ctx) {
-        var _a, _b, _c, _d, _e;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
+        const tenantProfiles = await this.service.findTenantProfiles(ctx);
+        // 租户有自建档案 → 取启用中档案的并集（全部停用即空）；无任何自建档案 → 回退默认档案/全部可见方式
+        const sourceProfiles = tenantProfiles.length > 0
+            ? tenantProfiles.filter(p => p.enabled !== false)
+            : undefined;
+        if (sourceProfiles) {
+            const result = [];
+            const seen = new Set();
+            for (const profile of sourceProfiles) {
+                const ids = ((_a = profile.shippingMethods) !== null && _a !== void 0 ? _a : []).map(m => m.id);
+                const full = await this.service.findShippingMethodsByIds(ctx, ids);
+                const configs = ((_b = profile.methodConfigs) !== null && _b !== void 0 ? _b : []);
+                const cm = new Map(configs.map(c => [String(c.shippingMethodId), c]));
+                for (const m of full.filter((m) => { var _a; return ((_a = m.customFields) === null || _a === void 0 ? void 0 : _a.enabled) !== false; })) {
+                    if (seen.has(String(m.id)))
+                        continue;
+                    seen.add(String(m.id));
+                    const cfg = cm.get(String(m.id));
+                    const pickupIds = cfg && ['pickup', 'store', 'employee'].includes(cfg.mode)
+                        ? await this.service.getEffectivePickupIdsForConfig(ctx, cfg)
+                        : null;
+                    result.push({
+                        id: m.id, code: m.code,
+                        mode: (_c = cfg === null || cfg === void 0 ? void 0 : cfg.mode) !== null && _c !== void 0 ? _c : null,
+                        pickupLocationIds: pickupIds,
+                        name: (_f = (_e = (_d = m.translations) === null || _d === void 0 ? void 0 : _d[0]) === null || _e === void 0 ? void 0 : _e.name) !== null && _f !== void 0 ? _f : m.code,
+                    });
+                }
+            }
+            return result;
+        }
         const def = await this.service.getTenantDefault(ctx);
         if (def) {
-            const ids = ((_a = def.shippingMethods) !== null && _a !== void 0 ? _a : []).map(m => m.id);
+            const ids = ((_g = def.shippingMethods) !== null && _g !== void 0 ? _g : []).map(m => m.id);
             const full = await this.service.findShippingMethodsByIds(ctx, ids);
             const configs = await this.service.getMethodConfigsByProfile(ctx, def.id);
             const cm = new Map(configs.map(c => [String(c.shippingMethodId), c]));
@@ -77,9 +108,9 @@ let ShippingProfileShopResolver = class ShippingProfileShopResolver {
                     : null;
                 result.push({
                     id: m.id, code: m.code,
-                    mode: (_b = cfg === null || cfg === void 0 ? void 0 : cfg.mode) !== null && _b !== void 0 ? _b : null,
+                    mode: (_h = cfg === null || cfg === void 0 ? void 0 : cfg.mode) !== null && _h !== void 0 ? _h : null,
                     pickupLocationIds: pickupIds,
-                    name: (_e = (_d = (_c = m.translations) === null || _c === void 0 ? void 0 : _c[0]) === null || _d === void 0 ? void 0 : _d.name) !== null && _e !== void 0 ? _e : m.code,
+                    name: (_l = (_k = (_j = m.translations) === null || _j === void 0 ? void 0 : _j[0]) === null || _k === void 0 ? void 0 : _k.name) !== null && _l !== void 0 ? _l : m.code,
                 });
             }
             return result;

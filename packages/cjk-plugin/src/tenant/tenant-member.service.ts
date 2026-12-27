@@ -24,6 +24,7 @@ import type { ShippingProfile } from '../shipping/shipping-profile.entity';
 import { OFFICIAL_ROLE_TEMPLATES } from './role-templates';
 import { TenantMemberManagePermission, TenantRoleManagePermission } from './tenant-permissions';
 import { VirtualPhysicalStockService } from '../inventory/virtual-physical-stock.service';
+import { PaymentProfileService } from '../payment/payment-profile.service';
 
 export interface PermissionCatalogItem {
     code: string;
@@ -96,6 +97,8 @@ export const PERMISSION_CATALOG: PermissionCatalogGroup[] = [
             { code: Permission.UpdateShippingMethod, label: '配送·改' },
             { code: Permission.DeleteShippingMethod, label: '配送·删' },
             { code: 'ShippingProfile', label: '配送·档案' },
+            { code: 'ShippingTemplateRead', label: '配送·方案池读' },
+            { code: 'ShippingMethodFromTemplate', label: '配送·引用方案' },
         ],
     },
     {
@@ -106,6 +109,9 @@ export const PERMISSION_CATALOG: PermissionCatalogGroup[] = [
             { code: Permission.CreatePaymentMethod, label: '支付·增' },
             { code: Permission.UpdatePaymentMethod, label: '支付·改' },
             { code: Permission.DeletePaymentMethod, label: '支付·删' },
+            { code: 'PaymentProfile', label: '支付·档案' },
+            { code: 'PaymentTemplateRead', label: '支付·方案池读' },
+            { code: 'PaymentMethodFromTemplate', label: '支付·引用方案' },
         ],
     },
     {
@@ -275,6 +281,7 @@ export class TenantMemberService {
         private authService: AuthService,
         private requestContextCache: RequestContextCacheService,
         private virtualPhysicalStockService: VirtualPhysicalStockService,
+        private paymentProfileService: PaymentProfileService,
         @Optional() @Inject(CJK_PLUGIN_OPTIONS) private pluginOptions?: CjkPluginOptions,
     ) {}
 
@@ -435,6 +442,13 @@ export class TenantMemberService {
             );
         } catch (e: any) {
             Logger.warn(`租户 ${code} 默认角色创建失败（可手动补建）: ${e.message}`, loggerCtx);
+        }
+        // 新租户默认开通微信支付方案（本店档案；其他方案由租户从全局档案导入后决定是否启用）
+        try {
+            await this.paymentProfileService.ensureGlobalPaymentProfiles(ctx);
+            await this.paymentProfileService.ensureTenantWechatProfile(ctx, channelId);
+        } catch (e: any) {
+            Logger.warn(`租户 ${code} 默认微信支付方案创建失败: ${e.message}`, loggerCtx);
         }
         this.syncChannelToSso(code, input.name);
         Logger.info(`已创建租户 ${code}（tenantNo=${tenantNo}）`, loggerCtx);

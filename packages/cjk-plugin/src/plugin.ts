@@ -719,6 +719,7 @@ function mergeCustomFields<T extends { name: string }>(
                     deleteShippingProfile(id: ID!): Boolean!
                     assignShippingProfile(variantIds: [ID!]!, profileId: ID!): Boolean!
                     setTenantDefaultShippingProfile(id: ID!): Boolean!
+                    importGlobalShippingProfile(profileId: ID!): ShippingProfile!
                 }
 
                 # ===== Payment Profile =====
@@ -793,6 +794,7 @@ function mergeCustomFields<T extends { name: string }>(
                     deletePaymentProfile(id: ID!): Boolean!
                     assignPaymentProfile(variantIds: [ID!]!, profileId: ID!): Boolean!
                     setTenantDefaultPaymentProfile(id: ID!): Boolean!
+                    importGlobalPaymentProfile(profileId: ID!): PaymentProfile!
                 }
 
                 # ===== Payment Template =====

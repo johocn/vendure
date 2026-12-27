@@ -97,6 +97,16 @@ export declare class ShippingProfileService {
     private replaceMethodConfigs;
     setTenantDefault(ctx: RequestContext, id: any): Promise<void>;
     getTenantDefault(ctx: RequestContext): Promise<ShippingProfile | undefined>;
+    /** 本租户自建配送档案（含停用） */
+    findTenantProfiles(ctx: RequestContext): Promise<ShippingProfile[]>;
+    /** 当前渠道已挂载的配送方式（含翻译 name） */
+    getChannelShippingMethods(ctx: RequestContext, channelId?: ID): Promise<any[]>;
+    /**
+     * 租户从全局配送档案导入一份本店档案（可编辑、可停用/启用、可设默认）。
+     * 配送方式按 code → 同计算器（calculator.code）映射到当前渠道已挂载的实例；
+     * 重复导入幂等返回已导入档案。
+     */
+    importGlobalProfile(ctx: RequestContext, globalProfileId: ID): Promise<ShippingProfile>;
     /**
      * 取配送档案绑定的支付档案；
      * 未绑定时回退到对应租户的默认支付档案（复用 PaymentProfileService.getTenantDefault）。

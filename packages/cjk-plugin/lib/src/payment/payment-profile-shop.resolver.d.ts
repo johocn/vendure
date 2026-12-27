@@ -16,11 +16,5 @@ export declare class PaymentProfileShopResolver {
         options: any;
         name: any;
     }[]>;
-    resolvePaymentMethodsForChannel(ctx: RequestContext): Promise<{
-        id: any;
-        code: any;
-        mode: any;
-        options: any;
-        name: any;
-    }[]>;
+    resolvePaymentMethodsForChannel(ctx: RequestContext): Promise<any[]>;
 }

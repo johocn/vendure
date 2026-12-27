@@ -45,6 +45,10 @@ let PaymentProfileAdminResolver = class PaymentProfileAdminResolver {
         await this.service.setTenantDefault(ctx, id);
         return true;
     }
+    /** 租户从全局支付档案导入一份本店档案（幂等） */
+    async importGlobalPaymentProfile(ctx, profileId) {
+        return this.service.importGlobalProfile(ctx, profileId);
+    }
 };
 exports.PaymentProfileAdminResolver = PaymentProfileAdminResolver;
 __decorate([
@@ -116,6 +120,16 @@ __decorate([
     __metadata("design:paramtypes", [core_1.RequestContext, Object]),
     __metadata("design:returntype", Promise)
 ], PaymentProfileAdminResolver.prototype, "setTenantDefaultPaymentProfile", null);
+__decorate([
+    (0, graphql_1.Mutation)(),
+    (0, core_1.Transaction)(),
+    (0, core_1.Allow)(payment_profile_permissions_1.paymentProfilePermission.Permission),
+    __param(0, (0, core_1.Ctx)()),
+    __param(1, (0, graphql_1.Args)('profileId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [core_1.RequestContext, Object]),
+    __metadata("design:returntype", Promise)
+], PaymentProfileAdminResolver.prototype, "importGlobalPaymentProfile", null);
 exports.PaymentProfileAdminResolver = PaymentProfileAdminResolver = __decorate([
     (0, graphql_1.Resolver)(),
     __metadata("design:paramtypes", [payment_profile_service_1.PaymentProfileService])

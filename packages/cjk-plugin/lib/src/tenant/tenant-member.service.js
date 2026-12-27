@@ -26,6 +26,7 @@ const tenant_member_entity_1 = require("./tenant-member.entity");
 const role_templates_1 = require("./role-templates");
 const tenant_permissions_1 = require("./tenant-permissions");
 const virtual_physical_stock_service_1 = require("../inventory/virtual-physical-stock.service");
+const payment_profile_service_1 = require("../payment/payment-profile.service");
 /**
  * 租户级业务权限目录（单一来源，前后端共用，避免双份硬编码）。
  * 不含超管专属权限；Vendure v3 已将 Variant/Fulfillment 等合并进 catalog/product/order 权限。
@@ -87,6 +88,8 @@ exports.PERMISSION_CATALOG = [
             { code: core_1.Permission.UpdateShippingMethod, label: '配送·改' },
             { code: core_1.Permission.DeleteShippingMethod, label: '配送·删' },
             { code: 'ShippingProfile', label: '配送·档案' },
+            { code: 'ShippingTemplateRead', label: '配送·方案池读' },
+            { code: 'ShippingMethodFromTemplate', label: '配送·引用方案' },
         ],
     },
     {
@@ -97,6 +100,9 @@ exports.PERMISSION_CATALOG = [
             { code: core_1.Permission.CreatePaymentMethod, label: '支付·增' },
             { code: core_1.Permission.UpdatePaymentMethod, label: '支付·改' },
             { code: core_1.Permission.DeletePaymentMethod, label: '支付·删' },
+            { code: 'PaymentProfile', label: '支付·档案' },
+            { code: 'PaymentTemplateRead', label: '支付·方案池读' },
+            { code: 'PaymentMethodFromTemplate', label: '支付·引用方案' },
         ],
     },
     {
@@ -234,7 +240,7 @@ function dedupeRolesByLabel(roles) {
     return [...seen.values()];
 }
 let TenantMemberService = class TenantMemberService {
-    constructor(connection, administratorService, roleService, channelService, authService, requestContextCache, virtualPhysicalStockService, pluginOptions) {
+    constructor(connection, administratorService, roleService, channelService, authService, requestContextCache, virtualPhysicalStockService, paymentProfileService, pluginOptions) {
         this.connection = connection;
         this.administratorService = administratorService;
         this.roleService = roleService;
@@ -242,6 +248,7 @@ let TenantMemberService = class TenantMemberService {
         this.authService = authService;
         this.requestContextCache = requestContextCache;
         this.virtualPhysicalStockService = virtualPhysicalStockService;
+        this.paymentProfileService = paymentProfileService;
         this.pluginOptions = pluginOptions;
     }
     /** 校验角色权限全部在业务权限白名单内（超管专属权限不入租户角色）。Authenticated 为基础权限不计入 */
@@ -374,6 +381,14 @@ let TenantMemberService = class TenantMemberService {
         }
         catch (e) {
             core_1.Logger.warn(`租户 ${code} 默认角色创建失败（可手动补建）: ${e.message}`, constants_1.loggerCtx);
+        }
+        // 新租户默认开通微信支付方案（本店档案；其他方案由租户从全局档案导入后决定是否启用）
+        try {
+            await this.paymentProfileService.ensureGlobalPaymentProfiles(ctx);
+            await this.paymentProfileService.ensureTenantWechatProfile(ctx, channelId);
+        }
+        catch (e) {
+            core_1.Logger.warn(`租户 ${code} 默认微信支付方案创建失败: ${e.message}`, constants_1.loggerCtx);
         }
         this.syncChannelToSso(code, input.name);
         core_1.Logger.info(`已创建租户 ${code}（tenantNo=${tenantNo}）`, constants_1.loggerCtx);
@@ -1238,14 +1253,15 @@ let TenantMemberService = class TenantMemberService {
 exports.TenantMemberService = TenantMemberService;
 exports.TenantMemberService = TenantMemberService = __decorate([
     (0, common_1.Injectable)(),
-    __param(7, (0, common_1.Optional)()),
-    __param(7, (0, common_1.Inject)(constants_1.CJK_PLUGIN_OPTIONS)),
+    __param(8, (0, common_1.Optional)()),
+    __param(8, (0, common_1.Inject)(constants_1.CJK_PLUGIN_OPTIONS)),
     __metadata("design:paramtypes", [core_1.TransactionalConnection,
         core_1.AdministratorService,
         core_1.RoleService,
         core_1.ChannelService,
         core_1.AuthService,
         core_1.RequestContextCacheService,
-        virtual_physical_stock_service_1.VirtualPhysicalStockService, Object])
+        virtual_physical_stock_service_1.VirtualPhysicalStockService,
+        payment_profile_service_1.PaymentProfileService, Object])
 ], TenantMemberService);
 //# sourceMappingURL=tenant-member.service.js.map

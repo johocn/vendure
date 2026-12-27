@@ -489,6 +489,101 @@ let ShippingProfileService = class ShippingProfileService {
         });
         return profile !== null && profile !== void 0 ? profile : undefined;
     }
+    /** 本租户自建配送档案（含停用） */
+    async findTenantProfiles(ctx) {
+        const items = await this.connection
+            .getRepository(ctx, shipping_profile_entity_1.ShippingProfile)
+            .createQueryBuilder('sp')
+            .leftJoinAndSelect('sp.shippingMethods', 'sm')
+            .leftJoinAndSelect('sp.pickupLocations', 'pl')
+            .where('sp.isGlobal = :isGlobal AND sp.ownerChannelId = :channelId', {
+            isGlobal: false,
+            channelId: ctx.channelId,
+        })
+            .getMany();
+        await this.attachMethodConfigs(ctx, items);
+        return items;
+    }
+    /** 当前渠道已挂载的配送方式（含翻译 name） */
+    async getChannelShippingMethods(ctx, channelId = ctx.channelId) {
+        const cid = Number.isFinite(Number(channelId)) ? Number(channelId) : channelId;
+        return this.connection
+            .getRepository(ctx, 'ShippingMethod')
+            .createQueryBuilder('sm')
+            .leftJoinAndSelect('sm.translations', 't')
+            .innerJoin('sm.channels', 'ch')
+            .where('ch.id = :channelId', { channelId: cid })
+            .getMany();
+    }
+    /**
+     * 租户从全局配送档案导入一份本店档案（可编辑、可停用/启用、可设默认）。
+     * 配送方式按 code → 同计算器（calculator.code）映射到当前渠道已挂载的实例；
+     * 重复导入幂等返回已导入档案。
+     */
+    async importGlobalProfile(ctx, globalProfileId) {
+        var _a, _b, _c, _d, _e;
+        const repo = this.connection.getRepository(ctx, shipping_profile_entity_1.ShippingProfile);
+        const global = await repo.findOne({
+            where: { id: globalProfileId },
+            relations: ['shippingMethods', 'pickupLocations'],
+        });
+        if (!global)
+            throw new core_1.EntityNotFoundError('ShippingProfile', globalProfileId);
+        if (!global.isGlobal)
+            throw new core_1.UserInputError('只能从全局配送档案导入');
+        const code = `${global.code}-c${ctx.channelId}`;
+        const existing = await repo.findOne({
+            where: { isGlobal: false, ownerChannelId: ctx.channelId, code },
+        });
+        if (existing)
+            return (await this.findOne(ctx, existing.id));
+        const channelMethods = await this.getChannelShippingMethods(ctx, ctx.channelId);
+        const byCode = new Map(channelMethods.map(m => [m.code, m]));
+        const byCalc = new Map();
+        for (const m of channelMethods) {
+            const calc = (_a = m.calculator) === null || _a === void 0 ? void 0 : _a.code;
+            if (calc && !byCalc.has(calc))
+                byCalc.set(calc, m);
+        }
+        const globalCfgs = await this.getMethodConfigsByProfile(ctx, global.id);
+        const cfgByMethodId = new Map(globalCfgs.map(c => [String(c.shippingMethodId), c]));
+        const mapped = [];
+        const seen = new Set();
+        for (const sm of (_b = global.shippingMethods) !== null && _b !== void 0 ? _b : []) {
+            const calc = (_c = sm.calculator) === null || _c === void 0 ? void 0 : _c.code;
+            const m = (_d = byCode.get(sm.code)) !== null && _d !== void 0 ? _d : (calc ? byCalc.get(calc) : undefined);
+            if (!m || seen.has(String(m.id)))
+                continue;
+            seen.add(String(m.id));
+            mapped.push({ method: m, cfg: cfgByMethodId.get(String(sm.id)) });
+        }
+        if (!mapped.length) {
+            throw new core_1.UserInputError('该全局档案中的配送方式当前渠道均未开通，请先开通配送方式');
+        }
+        const profile = new shipping_profile_entity_1.ShippingProfile({
+            name: global.name,
+            description: global.description,
+            code,
+            isGlobal: false,
+            enabled: true,
+            isTenantDefault: false,
+            freeShippingThreshold: global.freeShippingThreshold,
+            requiresAddress: global.requiresAddress,
+            requiresContact: global.requiresContact,
+            ownerChannelId: ctx.channelId,
+            paymentProfileId: null,
+        });
+        profile.channels = [ctx.channel];
+        profile.shippingMethods = mapped.map(x => ({ id: x.method.id }));
+        profile.pickupLocations = ((_e = global.pickupLocations) !== null && _e !== void 0 ? _e : []).map(p => ({ id: p.id }));
+        await repo.save(profile);
+        const configs = mapped
+            .filter(x => x.cfg)
+            .map(x => ({ shippingMethodId: x.method.id, mode: x.cfg.mode, options: x.cfg.options }));
+        if (configs.length)
+            await this.replaceMethodConfigs(ctx, profile.id, configs);
+        return (await this.findOne(ctx, profile.id));
+    }
     /**
      * 取配送档案绑定的支付档案；
      * 未绑定时回退到对应租户的默认支付档案（复用 PaymentProfileService.getTenantDefault）。

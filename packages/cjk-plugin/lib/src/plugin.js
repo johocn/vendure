@@ -986,6 +986,7 @@ exports.CjkPlugin = CjkPlugin = CjkPlugin_1 = __decorate([
                     deleteShippingProfile(id: ID!): Boolean!
                     assignShippingProfile(variantIds: [ID!]!, profileId: ID!): Boolean!
                     setTenantDefaultShippingProfile(id: ID!): Boolean!
+                    importGlobalShippingProfile(profileId: ID!): ShippingProfile!
                 }
 
                 # ===== Payment Profile =====
@@ -1060,6 +1061,7 @@ exports.CjkPlugin = CjkPlugin = CjkPlugin_1 = __decorate([
                     deletePaymentProfile(id: ID!): Boolean!
                     assignPaymentProfile(variantIds: [ID!]!, profileId: ID!): Boolean!
                     setTenantDefaultPaymentProfile(id: ID!): Boolean!
+                    importGlobalPaymentProfile(profileId: ID!): PaymentProfile!
                 }
 
                 # ===== Payment Template =====

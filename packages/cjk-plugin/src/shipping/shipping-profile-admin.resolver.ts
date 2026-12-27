@@ -95,6 +95,16 @@ export class ShippingProfileAdminResolver {
         return true;
     }
 
+    /** 租户从全局配送档案导入一份本店档案（幂等） */
+    @Mutation()
+    @Transaction()
+    @Allow(shippingProfilePermission.Permission)
+    async importGlobalShippingProfile(@Ctx() ctx: RequestContext, @Args('profileId') profileId: ID) {
+        const profile = await this.service.importGlobalProfile(ctx, profileId);
+        await this.syncFacetSilently(() => this.deliveryFacetService.rebuildChannel(ctx));
+        return profile;
+    }
+
     /**
      * 手动重建本渠道的配送筛选索引（facet 只在档案写操作时维护，存量渠道需要补一次）。
      * 与档案变更时的静默同步不同，这里失败要抛错——用户是显式点「重建」。

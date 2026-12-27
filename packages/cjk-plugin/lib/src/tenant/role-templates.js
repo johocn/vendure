@@ -14,8 +14,9 @@ exports.OFFICIAL_ROLE_TEMPLATES = [
             core_1.Permission.ReadAsset, core_1.Permission.CreateAsset, core_1.Permission.UpdateAsset, core_1.Permission.DeleteAsset,
             core_1.Permission.ReadCollection, core_1.Permission.CreateCollection, core_1.Permission.UpdateCollection, core_1.Permission.DeleteCollection,
             core_1.Permission.ReadShippingMethod, core_1.Permission.CreateShippingMethod, core_1.Permission.UpdateShippingMethod, core_1.Permission.DeleteShippingMethod,
-            'ShippingProfile',
+            'ShippingProfile', 'ShippingTemplateRead', 'ShippingMethodFromTemplate',
             core_1.Permission.ReadPaymentMethod, core_1.Permission.CreatePaymentMethod, core_1.Permission.UpdatePaymentMethod, core_1.Permission.DeletePaymentMethod,
+            'PaymentProfile', 'PaymentTemplateRead', 'PaymentMethodFromTemplate',
             // 租户物理网点管理（方案3）：仓库/网点增删改
             core_1.Permission.CreateStockLocation, core_1.Permission.UpdateStockLocation, core_1.Permission.DeleteStockLocation,
             // 自提点管理（pickup admin resolver 需专用权限）
