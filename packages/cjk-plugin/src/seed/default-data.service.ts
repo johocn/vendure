@@ -76,6 +76,8 @@ export class DefaultDataService {
             { name: '门店自提配送方式', run: c => this.seedStorePickupMethod(c) },
             { name: '门店自提配送模板', run: c => this.seedStorePickupTemplate(c) },
             { name: '门店自提配送档案', run: c => this.seedStorePickupProfile(c) },
+            // 有启用自提点的渠道自动绑定全局「门店自提」配送方式（幂等，C 端自取模式依赖）
+            { name: '自提渠道绑定门店自提配送方式', run: c => this.ensureStorePickupMethodChannels(c) },
             { name: '门店收银支付方式', run: c => this.seedCashierPaymentMethod(c) },
             { name: '门店收银支付档案', run: c => this.seedCashierPaymentProfile(c) },
             // 全局方案池：配送模板（自提点/职工自提/同城/邮寄）
@@ -219,6 +221,36 @@ export class DefaultDataService {
             pickupLocationIds: location ? [location.id] : [],
         } as any);
         Logger.info(`已创建默认配送档案: ${STORE_PICKUP_PROFILE_CODE}`, loggerCtx);
+    }
+
+    /**
+     * 有启用自提点的渠道绑定全局「门店自提」配送方式（幂等）。
+     * C 端结算页按 shipping method code === 'store-pickup' 识别自取标签页，
+     * 未绑定时租户虽有自提点也无法在 C 端选择到店自取。
+     */
+    private async ensureStorePickupMethodChannels(ctx: RequestContext): Promise<void> {
+        const locationRepo = this.connection.rawConnection.getRepository(PickupLocation);
+        const locations: any[] = await locationRepo.find({ where: { enabled: true }, relations: ['channels'] });
+        const channelIds = new Set<number>();
+        for (const loc of locations) {
+            for (const ch of loc.channels ?? []) channelIds.add(Number(ch.id));
+        }
+        if (!channelIds.size) return;
+        const methodRepo = this.connection.rawConnection.getRepository('ShippingMethod');
+        const method: any = await methodRepo.findOne({
+            where: { code: STORE_PICKUP_METHOD_CODE },
+            relations: ['channels'],
+        });
+        if (!method) {
+            Logger.warn(`配送方式 ${STORE_PICKUP_METHOD_CODE} 不存在，跳过自提渠道绑定`, loggerCtx);
+            return;
+        }
+        const bound = new Set<number>((method.channels ?? []).map((ch: any) => Number(ch.id)));
+        const missing = [...channelIds].filter(id => !bound.has(id));
+        if (!missing.length) return;
+        method.channels = [...(method.channels ?? []), ...missing.map(id => ({ id } as any))];
+        await methodRepo.save(method);
+        Logger.info(`门店自提配送方式已绑定渠道: ${missing.join(',')}`, loggerCtx);
     }
 
     /** 门店收银支付方式（货到付款处理器） */

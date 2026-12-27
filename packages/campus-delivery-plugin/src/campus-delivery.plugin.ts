@@ -55,6 +55,7 @@ import { P9P4LockerMigration } from './migrations/p9-p4-locker';
 import { P9P5RiderComplianceMigration } from './migrations/p9-p5-rider-compliance';
 import { P9P6TasteProfileMigration } from './migrations/p9-p6-taste-profile';
 import { P9P7DeliveryFeeTiersMigration } from './migrations/p9-p7-delivery-fee-tiers';
+import { P9P8PromoRulesMigration } from './migrations/p9-p8-promo-rules';
 import { P10ReviewAlertMigration } from './migrations/p10-review-alert';
 import { P11SoldOutAutoRestoreMigration } from './migrations/p11-soldout-auto-restore';
 import { P13AutoAcceptMigration } from './migrations/p13-auto-accept';
@@ -270,6 +271,7 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
         P9P5RiderComplianceMigration,
         P9P6TasteProfileMigration,
         P9P7DeliveryFeeTiersMigration,
+        P9P8PromoRulesMigration,
         P10ReviewAlertMigration,
         P11TelemetryMigration,
         P17AfterSalesNoteMigration,
@@ -1844,6 +1846,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     freeShippingThreshold: Int
                     """配送费阶梯（P3-4）JSON：[{minAmount:分, fee:分}]，null=不启用"""
                     deliveryFeeTiers: String
+                    """结构化满减规则 JSON：[{thresholdFen:分, discountFen:分}]，null=未配置（C 端回落 promoText 文本解析）"""
+                    promoRules: String
                     """骑手动态激励（P3-1）JSON：{enabled, peak:{windows,bonusPerOrder}, reservation:{bonusPerOrder}, dailyTiers}，null=关闭"""
                     riderIncentive: String
                     dynamicPricing: String
@@ -1957,6 +1961,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     freeShippingThreshold: Int
                     """配送费阶梯（P3-4）JSON：[{minAmount:分, fee:分}]，null=不启用"""
                     deliveryFeeTiers: String
+                    """结构化满减规则 JSON：[{thresholdFen:分, discountFen:分}]，null=未配置（C 端回落 promoText 文本解析）"""
+                    promoRules: String
                     """骑手动态激励（P3-1）JSON：{enabled, peak:{windows,bonusPerOrder}, reservation:{bonusPerOrder}, dailyTiers}，null=关闭"""
                     riderIncentive: String
                     dynamicPricing: String
@@ -3673,6 +3679,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     paused: Boolean!
                     routesEnabled: [String!]!
                     r1Available: Boolean!
+                    """是否支持到店自取（渠道绑定了启用中的自提点）"""
+                    pickupEnabled: Boolean!
                     deliveryMinutes: Int
                     minOrderAmount: Int
                     deliveryFee: Int
@@ -3694,6 +3702,8 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     freeShippingThreshold: Int
                     """配送费阶梯（P3-4）JSON：[{minAmount:分, fee:分}]，null=不启用"""
                     deliveryFeeTiers: String
+                    """结构化满减规则（优先于 promoText 文本解析）：[{thresholdFen, discountFen}]，空数组=未配置"""
+                    promoRules: [WaimaiPromoRule!]!
                     foodLicenseNo: String
                     foodLicenseImage: String
                     foodLicenseExpiry: String
@@ -3711,6 +3721,12 @@ import { AfterSalesReviewAdminResolver, AfterSalesReviewShopResolver } from './a
                     packingFeeCap: Int
                     """C 端展示名称（空=打包费）"""
                     packingFeeLabel: String
+                }
+
+                """结构化满减档位（金额单位：分）"""
+                type WaimaiPromoRule {
+                    thresholdFen: Int!
+                    discountFen: Int!
                 }
 
                 type WaimaiStoreFeaturedProduct {

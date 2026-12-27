@@ -6,6 +6,7 @@ import { CampusRoute, isRouteDeliverable, normalizeRouteFirstLeg, ROUTE_FIRST_LE
 import { isWithinBusinessHours } from './business-hours';
 import { normalizePackingFeeMode, PACKING_FEE_MODES } from './packing-fee';
 import { normalizeDeliveryFeeTiers } from './delivery-fee-tiers';
+import { normalizePromoRules, parsePromoRulesLoose, type PromoRule } from './promo-rules';
 import { normalizeRiderIncentive } from './rider-incentive';
 import { SEARCH_ASSIST_PROVIDER_NAMES } from './search-assist';
 import { normalizeLimit, queryDailySold, remainingOf } from './daily-limit';
@@ -34,10 +35,14 @@ export interface WaimaiStore {
     /** 招牌菜（按商品月售/评分排序最多 3 个） */
     featuredProducts: WaimaiStoreFeaturedProduct[];
     promoText: string | null;
+    /** 结构化满减规则（按门槛升序）；空数组=未配置，C 端回落 promoText 文本解析 */
+    promoRules: PromoRule[];
     paused: boolean;
     routesEnabled: string[];
     /** R1 是否可售：routesEnabled 之外还要求已配置可用交接点（与下单闸门同一判据，A1） */
     r1Available: boolean;
+    /** 是否支持到店自取：该渠道绑定了启用中的自提点（C 端首页「自取」模式过滤与店铺标签） */
+    pickupEnabled: boolean;
     deliveryMinutes: number | null;
     minOrderAmount: number | null;
     deliveryFee: number | null;
@@ -120,6 +125,8 @@ export interface CampusStoreConfigWithChannel {
     freeShippingThreshold: number | null;
     /** 配送费阶梯（P3-4）JSON 字符串：[{minAmount:分, fee:分}]，null=不启用 */
     deliveryFeeTiers: string | null;
+    /** 结构化满减规则 JSON 字符串：[{thresholdFen:分, discountFen:分}]，null=未配置 */
+    promoRules: string | null;
     /** 骑手动态激励（P3-1）JSON 字符串，null=关闭 */
     riderIncentive: string | null;
     notifyTemplateAccepted: string | null;
@@ -439,6 +446,7 @@ export class WaimaiStoreService {
         }
         const ratings = await this.loadStoreRatings(ctx);
         const featuredByChannel = await this.loadFeaturedProducts(ctx);
+        const pickupEnabledChannels = await this.loadPickupEnabledChannels(ctx);
         const stores: WaimaiStore[] = [];
         const now = Date.now();
         for (const ch of channels) {
@@ -468,9 +476,11 @@ export class WaimaiStoreService {
                 reviewCount: ratings.get(Number(ch.id))?.reviewCount ?? 0,
                 featuredProducts: featuredByChannel.get(Number(ch.id)) ?? [],
                 promoText: cf.waimaiPromoText ?? null,
+                promoRules: parsePromoRulesLoose(cfg.promoRules),
                 paused: cfg.paused,
                 routesEnabled: cfg.routesEnabled ?? [],
                 r1Available: isRouteDeliverable('R1', cfg as any),
+                pickupEnabled: pickupEnabledChannels.has(Number(ch.id)),
                 deliveryMinutes: cfg.deliveryMinutes ?? null,
                 minOrderAmount: cfg.minOrderAmount ?? null,
                 deliveryFee: cfg.deliveryFee ?? null,
@@ -502,6 +512,23 @@ export class WaimaiStoreService {
             });
         }
         return stores;
+    }
+
+    /** 支持自取的渠道集合：绑定了启用中（未删除）自提点的渠道（失败不阻断首页） */
+    private async loadPickupEnabledChannels(ctx: RequestContext): Promise<Set<number>> {
+        const set = new Set<number>();
+        try {
+            const rows: Array<{ channelId: any }> = await this.connection.rawConnection.query(
+                `SELECT DISTINCT plc."channelId" AS "channelId"
+                   FROM pickup_location_channels_channel plc
+                   JOIN pickup_location pl ON pl.id = plc."pickupLocationId"
+                  WHERE pl.enabled = true AND pl."deletedAt" IS NULL`,
+            );
+            for (const r of rows) set.add(Number(r.channelId));
+        } catch {
+            // 自提点表不可用时不阻断首页
+        }
+        return set;
     }
 
     /** 店铺评分聚合：按渠道统计已通过审核的主评平均分与数量（失败不阻断首页） */
@@ -716,6 +743,8 @@ export class WaimaiStoreService {
             freeShippingThreshold?: number | null;
             /** 配送费阶梯：JSON 字符串（[{minAmount:分, fee:分}]）或数组；null/空=不启用 */
             deliveryFeeTiers?: Array<{ minAmount: number; fee: number }> | string | null;
+            /** 结构化满减规则：JSON 字符串（[{thresholdFen:分, discountFen:分}]）或数组；null/空=清空 */
+            promoRules?: Array<{ thresholdFen: number; discountFen: number }> | string | null;
             /** 骑手动态激励（P3-1）：JSON 字符串；null/空=关闭 */
             riderIncentive?: string | null;
             notifyTemplateAccepted?: string | null;
@@ -901,6 +930,26 @@ export class WaimaiStoreService {
                 cfg.deliveryFeeTiers = normalizeDeliveryFeeTiers(raw);
             } catch (e: any) {
                 throw new UserInputError(e?.message || '配送费阶梯不合法');
+            }
+        }
+        // 结构化满减规则：未传即保留；传 null/空串/空数组清空；JSON 解析失败或档位非法直接拒绝
+        if (input.promoRules !== undefined) {
+            let raw: any = input.promoRules;
+            if (typeof raw === 'string') {
+                const text = raw.trim();
+                if (!text) raw = null;
+                else {
+                    try {
+                        raw = JSON.parse(text);
+                    } catch {
+                        throw new UserInputError('满减规则不是合法 JSON');
+                    }
+                }
+            }
+            try {
+                cfg.promoRules = normalizePromoRules(raw);
+            } catch (e: any) {
+                throw new UserInputError(e?.message || '满减规则不合法');
             }
         }
         for (const key of NOTIFY_TEMPLATE_FIELDS) {
@@ -1199,6 +1248,7 @@ export class WaimaiStoreService {
             thirdPartyBaseFee: cfg?.thirdPartyBaseFee ?? null,
             freeShippingThreshold: cfg?.freeShippingThreshold ?? null,
             deliveryFeeTiers: cfg?.deliveryFeeTiers ? JSON.stringify(cfg.deliveryFeeTiers) : null,
+            promoRules: cfg?.promoRules ? JSON.stringify(cfg.promoRules) : null,
             riderIncentive: cfg?.riderIncentive ? JSON.stringify(cfg.riderIncentive) : null,
             notifyTemplateAccepted: cfg?.notifyTemplateAccepted ?? null,
             notifyTemplateRiderAssigned: cfg?.notifyTemplateRiderAssigned ?? null,

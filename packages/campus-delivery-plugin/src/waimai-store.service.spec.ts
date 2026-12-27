@@ -46,8 +46,10 @@ describe('WaimaiStoreService.listStores', () => {
             logo: '/static/a.webp', tags: ['米饭快餐', '夜宵'], monthlySales: 320,
             rating: null, reviewCount: 0, featuredProducts: [],
             promoText: '满20减4',
+            promoRules: [],
             paused: false, routesEnabled: ['R1', 'R3'],
             r1Available: false,
+            pickupEnabled: false,
             deliveryMinutes: 35, minOrderAmount: 1500, deliveryFee: 200,
             storeAddress: '东门 1 号楼', storePhone: '13800000000', storeNotice: '周末出餐慢',
             storeLat: null, storeLng: null,
@@ -63,6 +65,26 @@ describe('WaimaiStoreService.listStores', () => {
             packingFeeEnabled: false, packingFeeMode: 'perItem', packingFeeAmount: 0,
             packingFeeCap: null, packingFeeLabel: null,
         });
+    });
+    it('自取标记：绑定启用自提点的渠道 pickupEnabled=true，其余为 false', async () => {
+        const env = makeEnv({
+            configs: [
+                { channelId: 21, paused: false, routesEnabled: ['R3'] },
+                { channelId: 22, paused: false, routesEnabled: ['R3'] },
+            ],
+            channels: [
+                { id: 21, code: 'no-pickup', customFields: { industryType: 'catering' } },
+                { id: 22, code: 'has-pickup', customFields: { industryType: 'catering' } },
+            ],
+        });
+        (env.svc as any).connection.rawConnection.query = vi.fn(async (sql: string) => {
+            if (/pickup_location_channels_channel/.test(sql)) return [{ channelId: 22 }];
+            if (/COUNT\(pv\.id\)/.test(sql)) return [{ channelId: 21, cnt: 1 }, { channelId: 22, cnt: 1 }];
+            return [];
+        });
+        const list = await env.svc.listStores({} as any);
+        expect(list.find((s: any) => s.channelId === 22)?.pickupEnabled).toBe(true);
+        expect(list.find((s: any) => s.channelId === 21)?.pickupEnabled).toBe(false);
     });
     it('评分与招牌菜：按渠道聚合评价，按商品月售取前 3 并跳过售罄', async () => {
         const env = makeEnv({
@@ -251,6 +273,7 @@ describe('WaimaiStoreService.listStoreConfigs', () => {
         const baseView = {
             stores: [],
             deliveryFeeTiers: null,
+            promoRules: null,
             riderIncentive: null,
             printMode: 'off', printProvider: 'local', printAccount: null,
             printDeviceSn: null, printDeviceKey: null, printCopies: 1,
@@ -332,6 +355,30 @@ describe('WaimaiStoreService.updateStoreConfig', () => {
         expect(cfgRepo.findOne).toHaveBeenCalledTimes(2);
     });
 
+    it('结构化满减规则：JSON 写入归一（按门槛升序），非法 JSON/减额超门槛拒绝', async () => {
+        const env = makeEnv({ channels: [{ id: 2, token: 'canteen', code: '一食堂麻辣香锅' }] });
+        const cfgRepo = env.repoByEntity.CampusFulfillmentConfig;
+        cfgRepo.findOne.mockResolvedValue({ channelId: 2, routesEnabled: ['R1'] });
+        await env.svc.updateStoreConfig({} as any, 2, {
+            routesEnabled: ['R1'],
+            promoRules: JSON.stringify([
+                { thresholdFen: 3000, discountFen: 800 },
+                { thresholdFen: 2000, discountFen: 400 },
+            ]),
+        } as any);
+        const saved = cfgRepo.save.mock.calls[0][0];
+        expect(saved.promoRules).toEqual([
+            { thresholdFen: 2000, discountFen: 400 },
+            { thresholdFen: 3000, discountFen: 800 },
+        ]);
+        await expect(env.svc.updateStoreConfig({} as any, 2, {
+            routesEnabled: ['R1'], promoRules: 'not-json',
+        } as any)).rejects.toBeInstanceOf(UserInputError);
+        await expect(env.svc.updateStoreConfig({} as any, 2, {
+            routesEnabled: ['R1'], promoRules: JSON.stringify([{ thresholdFen: 1000, discountFen: 1000 }]),
+        } as any)).rejects.toBeInstanceOf(UserInputError);
+    });
+
     it('白名单校验：routesEnabled 含 R9 抛 UserInputError，不落库', async () => {
         const env = makeEnv({ channels: [{ id: 2, token: 'canteen', code: '一食堂麻辣香锅' }] });
         const cfgRepo = env.repoByEntity.CampusFulfillmentConfig;
@@ -382,6 +429,7 @@ describe('WaimaiStoreService.updateStoreConfig', () => {
             thirdPartyBaseFee: null,
             freeShippingThreshold: null,
             deliveryFeeTiers: null,
+            promoRules: null,
             riderIncentive: null,
             notifyTemplateAccepted: null, notifyTemplateRiderAssigned: null,
             notifyTemplateCookingDone: null, notifyTemplateDelivered: null,

@@ -31,6 +31,9 @@ export class CampusFulfillmentConfig extends VendureEntity {
     /** 配送费阶梯（P3-4）：按商品金额分档替换分区运费基价，[{minAmount:分, fee:分}]，null=不启用 */
     @Column({ type: 'simple-json', nullable: true })
     deliveryFeeTiers: Array<{ minAmount: number; fee: number }> | null;
+    /** 结构化满减规则：按商品金额阶梯满减 [{thresholdFen:分, discountFen:分}]，null=未配置（C 端回落 promoText 文本解析） */
+    @Column({ type: 'simple-json', nullable: true })
+    promoRules: Array<{ thresholdFen: number; discountFen: number }> | null;
     @Column({ default: false }) merchantConfirmEnabled: boolean; // 商家接单确认模式：支付后先待商家接单，出餐完成才入大厅
     @Column({ type: 'int', default: 15 }) merchantAutoOpenMinutes: number; // 商家未处理（待接单/备餐中）超时自动入厅，防卡单
     // 商家自动接单（§69）：营业中且未暂停时，新单延迟若干秒自动确认，超每日上限退回人工
